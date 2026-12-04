@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>A message for you</title>
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta property="og:title" content="A message for you / Een bericht voor jou">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://www.koorevaar.com/wishes/">
+<meta property="og:image" content="https://images.daregiao.com.br/project-sites/landing/mensagem-presente.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+  html, body { margin: 0; height: 100%; background: #111827; color: #fff; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+  .photo { position: fixed; inset: 0; background-size: cover; background-position: center; }
+  .box { position: fixed; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); max-width: 640px; margin: 0 auto; padding: 22px 22px 14px; border-radius: 16px; background: rgba(17,24,39,.55); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+  p.msg { margin: 0 0 14px; font-size: clamp(1.25rem, 4.5vw, 1.75rem); line-height: 1.35; text-wrap: balance; }
+  .foot { display: flex; justify-content: space-between; align-items: center; font-size: .8rem; opacity: .85; }
+  .foot a { color: inherit; }
+  .share { display: inline-flex; width: 34px; height: 34px; align-items: center; justify-content: center; border-radius: 50%; }
+  .share svg { width: 22px; height: 22px; fill: currentColor; }
+  noscript p { padding: 24px; }
+</style>
+</head>
+<body>
+<div class="photo" id="photo"></div>
+<div class="box">
+  <p class="msg" id="msg"><noscript>Merry Christmas! Fijne kerst!</noscript></p>
+  <div class="foot"><a href="https://www.koorevaar.com/">koorevaar.com</a>
+    <a class="share" id="share" href="#" aria-label="WhatsApp" rel="noopener"><svg viewBox="0 0 24 24"><path d="M12.04 2a9.93 9.93 0 0 0-8.5 15.1L2 22l5.04-1.5A9.94 9.94 0 1 0 12.04 2Zm5.8 14.1c-.25.7-1.45 1.33-2 1.4-.52.07-1.17.1-1.9-.12a17 17 0 0 1-1.72-.64c-3-1.3-4.95-4.32-5.1-4.52-.15-.2-1.2-1.6-1.2-3.05 0-1.45.76-2.16 1.03-2.46.27-.3.6-.37.8-.37h.57c.18 0 .43-.07.67.5.25.6.85 2.07.92 2.22.07.15.12.32.02.52-.1.2-.15.32-.3.5-.15.17-.3.38-.45.5-.15.15-.3.3-.13.6.17.3.77 1.27 1.65 2.05 1.13 1 2.08 1.32 2.38 1.47.3.15.47.12.65-.07.17-.2.75-.87.95-1.17.2-.3.4-.25.67-.15.27.1 1.72.82 2.02.97.3.15.5.22.57.35.08.12.08.72-.17 1.4Z"/></svg></a>
+  </div>
+</div>
+<script>
+// Christmas wishes in English or Dutch: one line and one photo, fixed by ?m=<number> so a refresh or a shared link shows the same one.
+// Language: ?lang=nl or ?lang=en wins, else the browser language (Dutch for nl, English for the rest).
+// Without ?m the page draws a line from today's window (São Paulo date) and puts the number in the address.
+var LINES = [{"en":"December is here: may your month be full of light and people you love.","nl":"Een maand vol licht en liefdevolle mensen gewenst.","f":"12-01","u":"12-15"},{"en":"May your home smell of Christmas and your heart of peace.","nl":"Een huis dat naar kerst ruikt en een hart vol vrede gewenst.","f":"12-01","u":"12-15"},{"en":"Today is a day to light a little candle, inside and out.","nl":"Vandaag is een dag om een lichtje aan te steken, van binnen en van buiten.","f":"12-01","u":"12-15"},{"en":"May December bring you small joys every day.","nl":"Een december vol kleine vreugdes gewenst.","f":"12-01","u":"12-15"},{"en":"Breathe: the year is almost over and you made it this far.","nl":"Adem in: het jaar is bijna voorbij en jij bent er tot hier gekomen.","f":"12-01","u":"12-15"},{"en":"May your to-do list be short and your list of hugs very long.","nl":"Een korte to-dolijst en een heel lange lijst met knuffels gewenst.","f":"12-01","u":"12-15"},{"en":"A good gift is good time. May you give and receive plenty of it.","nl":"Een mooi cadeau is mooie tijd. Veel geven en krijgen gewenst.","f":"12-01","u":"12-15"},{"en":"A hot chocolate, a Christmas song, and the day is already nicer.","nl":"Warme chocolademelk en een kerstliedje maken de dag mooier.","f":"12-01","u":"12-15"},{"en":"Christmas is almost here. May the wait be light and the table full.","nl":"Het is bijna kerst. Een licht wachten en een volle tafel gewenst.","f":"12-16","u":"12-25"},{"en":"May nobody who is good for your heart be missing at your Christmas.","nl":"Een kerst gewenst waarin niemand ontbreekt die goed is voor je hart.","f":"12-16","u":"12-25"},{"en":"May Christmas bring you calm, laughter and real warmth.","nl":"Een kerst vol rust, lachen en echte warmte gewenst.","f":"12-16","u":"12-25"},{"en":"May the dinner be delicious and the conversation even better.","nl":"Een heerlijk kerstdiner en een nog beter gesprek gewenst.","f":"12-16","u":"12-25"},{"en":"The best Christmas gift is being together. Enjoy every minute.","nl":"Het mooiste kerstcadeau is samen zijn. Geniet van elke minuut.","f":"12-16","u":"12-25"},{"en":"Merry Christmas! May the peace of tonight stay with you all year.","nl":"Fijne kerst! De vrede van vanavond gewenst, het hele jaar lang.","f":"12-16","u":"12-25"},{"en":"May your Christmas be simple, beautiful and full of affection.","nl":"Een eenvoudige, mooie kerst vol genegenheid gewenst.","f":"12-16","u":"12-25"},{"en":"Today, forgive a little more and hug a little tighter.","nl":"Vergeef vandaag een beetje meer en knuffel een beetje steviger.","f":"12-16","u":"12-25"},{"en":"May the leftovers lead to good conversations and good smiles.","nl":"Restjes van het diner die leiden tot mooie gesprekken en lachjes gewenst.","f":"12-26","u":"12-31"},{"en":"Look back with gratitude and ahead with courage.","nl":"Kijk terug met dankbaarheid en vooruit met moed.","f":"12-26","u":"12-31"},{"en":"May the year that ends leave behind only what was good.","nl":"Een jaar dat eindigt en alleen het goede achterlaat gewenst.","f":"12-26","u":"12-31"},{"en":"Every difficulty this year taught you something too. You kept going, and that counts.","nl":"Elke moeilijkheid dit jaar heeft je ook iets geleerd. Je ging door, en dat telt.","f":"12-26","u":"12-31"},{"en":"May the new year arrive lightly, with room to rest and dream.","nl":"Een nieuw jaar gewenst dat licht begint, met ruimte om te rusten en te dromen.","f":"12-26","u":"12-31"},{"en":"Close the year with a peaceful heart and a house full of celebration.","nl":"Sluit het jaar af met een rustig hart en een huis vol feest.","f":"12-26","u":"12-31"},{"en":"The year ends, but the affection of those who love you goes on.","nl":"Het jaar eindigt, maar de genegenheid van wie van je houdt gaat door.","f":"12-26","u":"12-31"},{"en":"May the turn of the year bring hope, and the first week of it, calm.","nl":"Een jaarwisseling vol hoop en een eerste week van het jaar vol rust gewenst.","f":"12-26","u":"12-31"},{"en":"Happy New Year! May it be kind to you.","nl":"Gelukkig nieuwjaar! Dat het een goed jaar voor je is.","f":"01-01","u":"01-06"},{"en":"A whole year of blank pages. Write something beautiful.","nl":"Een heel jaar aan lege bladzijden. Schrijf er iets moois in.","f":"01-01","u":"01-06"},{"en":"May this year have more time for what matters.","nl":"Een jaar gewenst met meer tijd voor wat ertoe doet.","f":"01-01","u":"01-06"},{"en":"Start the year slowly. Good things don't need to hurry.","nl":"Begin het jaar rustig. Goede dingen hebben geen haast.","f":"01-01","u":"01-06"},{"en":"May your holiday celebration have loud laughter and a full table.","nl":"Feestdagen vol harde lach en een volle tafel gewenst.","f":"12-01","u":"12-31"},{"en":"So good to have you around this year. Happy holidays!","nl":"Fijn dat je er dit jaar bij was. Fijne feestdagen!","f":"12-01","u":"12-31"},{"en":"Merry Christmas and a New Year full of light, peace and good surprises!","nl":"Fijne kerst en een nieuw jaar vol licht, vrede en fijne verrassingen!","f":"12-01","u":"12-31","p":"31%"}];
+(function () {
+  function today() {
+    var p = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", month: "2-digit", day: "2-digit" }).formatToParts(new Date()), g = {};
+    p.forEach(function (x) { g[x.type] = x.value; });
+    return g.month + "-" + g.day;
+  }
+  var q = new URLSearchParams(location.search), n = parseInt(q.get("m"), 10);
+  var lang = q.get("lang") === "nl" || q.get("lang") === "en" ? q.get("lang") : ((navigator.language || "en").slice(0, 2) === "nl" ? "nl" : "en");
+  var keep = q.get("lang") ? "&lang=" + lang : "";
+  if (!(n >= 1 && n <= LINES.length)) {
+    var d = today(), ok = [];
+    LINES.forEach(function (l, i) { if (l.f <= d && d <= l.u) ok.push(i + 1); });
+    if (!ok.length) ok = LINES.map(function (_, i) { return i + 1; });
+    n = ok[Math.floor(Math.random() * ok.length)];
+    history.replaceState(null, "", "?m=" + n + keep);
+  }
+  var l = LINES[n - 1], num = ("0" + n).slice(-2);
+  document.documentElement.lang = lang;
+  document.title = lang === "nl" ? "Een bericht voor jou" : "A message for you";
+  document.getElementById("msg").textContent = l[lang];
+  var ph = document.getElementById("photo");
+  ph.style.backgroundImage = "url(https://images.daregiao.com.br/project-sites/landing/festas-" + num + ".jpg)";
+  if (l.p) ph.style.backgroundPosition = "center " + l.p;
+  var url = location.origin + location.pathname + "?m=" + n + "&lang=" + lang;
+  document.getElementById("share").href = "https://wa.me/?text=" + encodeURIComponent((lang === "nl" ? "Een bericht voor jou " : "A message for you ") + url);
+})();
+</script>
+</body>
+</html>
