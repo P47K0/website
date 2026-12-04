@@ -5,9 +5,18 @@
   "observability": {
     "enabled": true
   },
+  "main": "src/worker.js",
   "assets": {
-    "directory": "public"
+    "directory": "public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/wish-view", "/wishes-stats.json"]
   },
+  "analytics_engine_datasets": [
+    { "binding": "WISH_VIEWS", "dataset": "wishes_views" }
+  ],
+  "ratelimits": [
+    { "name": "VIEW_RATE_LIMITER", "namespace_id": "1201", "simple": { "limit": 30, "period": 60 } }
+  ],
   "compatibility_flags": [
     "nodejs_compat"
   ]
