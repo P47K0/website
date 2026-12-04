@@ -18,3 +18,7 @@
 # never change in place.
 /fonts/*.woff2
   Cache-Control: public, max-age=31536000, immutable
+
+# Christmas wishes gimmick: friends and family only, keep out of search results.
+/wishes/*
+  X-Robots-Tag: noindex
