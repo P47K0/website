@@ -36,6 +36,15 @@
  *                            internal endpoint (see handleRecentAnswers
  *                            below) -- not meant to be called directly from
  *                            the browser.
+ * - POST /api/wish-view     counts one view of /wishes/ (wish number, language,
+ *                            referrer host) in Analytics Engine dataset
+ *                            wishes_views (binding WISH_VIEWS), like the blog's
+ *                            article view beacon: crawlers, link previews and
+ *                            cross-origin posts are ignored. Always 204.
+ * - GET  /wishes-stats.json public aggregate views per wish/language/source,
+ *                            ?days=1..90 and ?source=external; cached 1 h.
+ *                            Needs secrets CF_ACCOUNT_ID + CF_ANALYTICS_TOKEN
+ *                            (Account Analytics: Read), else empty.
  * - /go/sitemap-index       honeypot: never linked visibly, disallowed in
  *                            robots.txt; anything that requests it gets logged
  *                            separately and excluded from the human count.
@@ -47,7 +56,7 @@ const BACKLOG_OWNER = "P47K0";
 const BACKLOG_PROJECT_NUMBER = 1;
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
     if (url.pathname === "/api/visit" && request.method === "POST") {
@@ -85,6 +94,12 @@ export default {
     }
     if (url.pathname === "/" && (request.method === "GET" || request.method === "HEAD")) {
       return handleHome(request, env);
+    }
+    if (url.pathname === "/api/wish-view" && request.method === "POST") {
+      return handleWishView(request, env);
+    }
+    if (url.pathname === "/wishes-stats.json" && request.method === "GET") {
+      return handleWishStats(request, env, ctx);
     }
     if (url.pathname === "/go/sitemap-index") {
       return handleHoneypot(request, env);
@@ -522,4 +537,121 @@ async function dailyVisitorHash(ip, ua, salt) {
   const digest = await crypto.subtle.digest("SHA-256", enc);
   const hash = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("");
   return { day, hash };
+}
+
+
+// ---- /wishes/ view counter (POST /api/wish-view, GET /wishes-stats.json) ----
+
+const WISH_CRAWLER_PATTERN =
+  /bot\b|bot\/|crawl|spider|slurp|preview|monitor|uptime|lighthouse|headless|curl\/|wget\/|python-|go-http-client|okhttp|whatsapp|facebookexternalhit|telegram|skype|slack|validator/i;
+const WISH_HOST_PATTERN = /^[a-z0-9][a-z0-9.-]{0,95}$/;
+const WISH_UTM_PATTERN = /^[a-z0-9._-]{1,64}$/;
+
+// The view a beacon reports, or null when it doesn't come from a page of this
+// site (Origin, else Sec-Fetch-Site), comes from a crawler or a client without
+// a User-Agent, or carries values that aren't plain.
+function parseWishView(request, form) {
+  const userAgent = request.headers.get("User-Agent") ?? "";
+  if (userAgent === "" || WISH_CRAWLER_PATTERN.test(userAgent)) return null;
+
+  const origin = request.headers.get("Origin");
+  const sameOrigin = origin
+    ? origin === new URL(request.url).origin
+    : request.headers.get("Sec-Fetch-Site") === "same-origin";
+  if (!sameOrigin) return null;
+
+  const value = (name) => {
+    const field = form.get(name);
+    return typeof field === "string" ? field.trim().toLowerCase() : "";
+  };
+  const m = value("m"), lang = value("lang"), ref = value("ref"), utm = value("utm");
+  if (!/^[1-9][0-9]{0,2}$/.test(m)) return null;
+  if (lang !== "en" && lang !== "nl") return null;
+  if (ref && !WISH_HOST_PATTERN.test(ref)) return null;
+  if (utm && !WISH_UTM_PATTERN.test(utm)) return null;
+  const source = ref ? ref.replace(/^www\./, "") : utm ? "utm:" + utm : "direct";
+  return { m, lang, source };
+}
+
+// Dataset wishes_views: index1 = blob1 = wish number, blob2 = language,
+// blob3 = source. Nothing about the visitor is stored. Always 204, also for a
+// beacon that isn't counted, so a script probing it learns nothing.
+async function handleWishView(request, env) {
+  try {
+    const view = parseWishView(request, await request.formData());
+    if (view && env.WISH_VIEWS) {
+      // Optional per-IP limit; the binding can only be added through wrangler config.
+      const limited = env.VIEW_RATE_LIMITER
+        ? !(await env.VIEW_RATE_LIMITER.limit({ key: request.headers.get("CF-Connecting-IP") ?? "" })).success
+        : false;
+      if (!limited) env.WISH_VIEWS.writeDataPoint({ indexes: [view.m], blobs: [view.m, view.lang, view.source] });
+    }
+  } catch (err) {
+    console.error("wish view beacon", err);
+  }
+  return new Response(null, { status: 204 });
+}
+
+// Views per wish, language and source over the last `days` days, most-viewed
+// wish first. Counts are sum(_sample_interval), so they stay right if
+// Analytics Engine samples.
+async function wishStats(accountId, apiToken, days, externalOnly) {
+  const sql = `
+    SELECT blob1 AS m, blob2 AS lang, blob3 AS source, sum(_sample_interval) AS views
+    FROM wishes_views
+    WHERE timestamp > NOW() - INTERVAL '${days}' DAY
+    GROUP BY m, lang, source`;
+  const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/analytics_engine/sql`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiToken}` },
+    body: sql,
+  });
+  if (!res.ok) throw new Error(`Analytics Engine SQL responded ${res.status}: ${await res.text()}`);
+  const { data } = await res.json();
+
+  const wishes = new Map(), sources = new Map();
+  let total = 0;
+  for (const row of data) {
+    // Same as the blog: ?source=external drops "direct" and the user's own sites.
+    if (externalOnly && (row.source === "direct" || row.source.includes("koorevaar"))) continue;
+    const views = Number(row.views);
+    total += views;
+    const w = wishes.get(row.m) ?? { m: Number(row.m), views: 0, languages: {} };
+    w.views += views;
+    w.languages[row.lang] = (w.languages[row.lang] ?? 0) + views;
+    wishes.set(row.m, w);
+    sources.set(row.source, (sources.get(row.source) ?? 0) + views);
+  }
+  return {
+    total,
+    wishes: [...wishes.values()].sort((a, b) => b.views - a.views || a.m - b.m),
+    sources: [...sources].map(([source, views]) => ({ source, views })).sort((a, b) => b.views - a.views || a.source.localeCompare(b.source)),
+  };
+}
+
+// Public and unauthenticated, like the blog's /referrers.json: aggregate counts
+// only. Cached for an hour per colo per variant.
+async function handleWishStats(request, env, ctx) {
+  const url = new URL(request.url);
+  const days = Math.min(90, Math.max(1, Math.floor(Number(url.searchParams.get("days") ?? 30)) || 30));
+  const externalOnly = url.searchParams.get("source") === "external";
+  const cacheUrl = new URL("/wishes-stats.json", url.origin);
+  cacheUrl.searchParams.set("days", String(days));
+  if (externalOnly) cacheUrl.searchParams.set("source", "external");
+  const cacheKey = new Request(cacheUrl.toString());
+  const cached = await caches.default.match(cacheKey);
+  if (cached) return cached;
+
+  let stats = { total: 0, wishes: [], sources: [] };
+  if (env.CF_ACCOUNT_ID && env.CF_ANALYTICS_TOKEN) {
+    try {
+      stats = await wishStats(env.CF_ACCOUNT_ID, env.CF_ANALYTICS_TOKEN, days, externalOnly);
+    } catch (err) {
+      console.error("wishes stats", err);
+      return Response.json({ days, ...stats }, { headers: { "Cache-Control": "no-store" } });
+    }
+  }
+  const response = Response.json({ days, ...stats }, { headers: { "Cache-Control": "public, max-age=3600" } });
+  ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
+  return response;
 }
