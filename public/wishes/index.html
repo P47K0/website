@@ -62,6 +62,19 @@ var LINES = [{"en":"December is here: may your month be full of light and people
   ph.style.backgroundImage = "url(https://images.daregiao.com.br/project-sites/landing/festas-" + num + ".jpg)";
   if (l.p) ph.style.backgroundPosition = "center " + l.p;
   var url = location.origin + location.pathname + "?m=" + n + "&lang=" + lang;
+  // Count this view once the page is shown (not for prerenders or link previews); only the referrer's host is sent.
+  if (navigator.sendBeacon) {
+    var ref = "";
+    try { if (document.referrer) { var ru = new URL(document.referrer); ref = ru.hostname || ru.protocol.replace(":", ""); } } catch (e) {}
+    var sent = false, send = function () {
+      if (sent || document.visibilityState !== "visible") return;
+      sent = true;
+      document.removeEventListener("visibilitychange", send);
+      navigator.sendBeacon("/api/wish-view", new URLSearchParams({ m: n, lang: lang, ref: ref, utm: q.get("utm_source") || "" }));
+    };
+    send();
+    document.addEventListener("visibilitychange", send);
+  }
   document.getElementById("share").href = "https://wa.me/?text=" + encodeURIComponent("A message for you " + url);
 })();
 </script>
