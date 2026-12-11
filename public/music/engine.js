@@ -269,7 +269,14 @@
         os.start(t); os.stop(end + 0.05);
       });
       lp.connect(g);
-      out(R, g, R.music, { pan: side * (o.width == null ? 0.6 : o.width), verb: o.verb == null ? 0.35 : o.verb, delay: o.delay || 0 });
+      let last = g;
+      if (o.gate) {
+        // rhythmic chopping: each pulse starts loud and fades
+        const gg = G(c, 0);
+        for (let x = t; x < t + dur; x += o.gate) { gg.gain.setValueAtTime(1, x); gg.gain.linearRampToValueAtTime(0.12, x + o.gate * 0.75); }
+        g.connect(gg); last = gg;
+      }
+      out(R, last, R.music, { pan: side * (o.width == null ? 0.6 : o.width), verb: o.verb == null ? 0.35 : o.verb, delay: o.delay || 0 });
     });
   }
   function pluck(R, t, m, v, o) {
@@ -419,9 +426,9 @@
 
   /* ---------- styles ---------- */
   const FLAVOURS = {
-    1: { prog: [[0, 'm9'], [8, 'maj7'], [3, 'maj9'], [10, 'add9']], bpc: 4, swing: 0.03, hum: 0.001, drift: 0, sat: 0, lp: 17000, duck: 0.55, verbTime: 3.2, verbWet: 0.3, delayWet: 0.22, delayFb: 0.4, padDet: 10, padCut: [250, 2600], padV: 0.045 },
-    2: { prog: [[0, 'm9'], [8, 'maj9'], [5, 'm7'], [7, 'm7']], bpc: 2, swing: 0.06, hum: 0.003, drift: 4, sat: 1.6, lp: 11000, duck: 0.4, verbTime: 3.6, verbWet: 0.36, delayWet: 0.3, delayFb: 0.5, padDet: 20, padCut: [1300, 2200], padV: 0.04 },
-    3: { prog: [[0, 'm7'], [0, 'sus2'], [10, 'add9'], [5, 'm7']], bpc: 4, swing: 0.12, hum: 0.012, drift: 14, sat: 0.6, lp: 15000, duck: 0.3, verbTime: 4.2, verbWet: 0.4, delayWet: 0.3, delayFb: 0.45, delayWobble: true, padDet: 12, padCut: [600, 1800], padV: 0.04 }
+    1: { progs: [[[0, 'm9'], [8, 'maj7'], [3, 'maj9'], [10, 'add9']], [[0, 'm7'], [5, 'm9'], [8, 'maj7'], [7, 'm7']], [[0, 'm9'], [0, 'm9'], [10, 'add9'], [8, 'maj7']], [[0, 'm7'], [3, 'maj7'], [10, 'sus2'], [5, 'm7']]], padModes: ['sustain', 'pulse', 'sustain', 'swell'], bpc: 4, swing: 0.03, hum: 0.001, drift: 0, sat: 0, lp: 17000, duck: 0.55, verbTime: 3.2, verbWet: 0.3, delayWet: 0.22, delayFb: 0.4, padDet: 10, padCut: [250, 2600], padV: 0.045 },
+    2: { progs: [[[0, 'm9'], [8, 'maj9'], [5, 'm7'], [7, 'm7']], [[0, 'm9'], [3, 'maj7'], [8, 'maj9'], [10, 'dom7']], [[8, 'maj9'], [10, 'add9'], [0, 'm7'], [0, 'm9']], [[0, 'm7'], [7, 'm7'], [8, 'maj7'], [5, 'm9']]], padModes: ['sustain', 'stab', 'sustain', 'swell'], bpc: 2, swing: 0.06, hum: 0.003, drift: 4, sat: 1.6, lp: 11000, duck: 0.4, verbTime: 3.6, verbWet: 0.36, delayWet: 0.3, delayFb: 0.5, padDet: 20, padCut: [1300, 2200], padV: 0.04 },
+    3: { progs: [[[0, 'm7'], [0, 'sus2'], [10, 'add9'], [5, 'm7']], [[0, 'm7'], [0, 'm7'], [3, 'sus2'], [10, 'sus2']], [[0, 'sus2'], [5, 'm7'], [0, 'sus2'], [7, 'm7']], [[0, 'm9'], [10, 'add9'], [8, 'maj7'], [10, 'add9']]], padModes: ['sustain', 'pulse', 'stab', 'sustain'], bpc: 4, swing: 0.12, hum: 0.012, drift: 14, sat: 0.6, lp: 15000, duck: 0.3, verbTime: 4.2, verbWet: 0.4, delayWet: 0.3, delayFb: 0.45, delayWobble: true, padDet: 12, padCut: [600, 1800], padV: 0.04 }
   };
 
   function houseSections(S) {
@@ -435,7 +442,12 @@
   function progressive(R, S) {
     const Fl = S.fl, sec = houseSections(S), B = sec.B, on = S.on;
     const rD = rnd(S.seed, 'drums'), rB = rnd(S.seed, 'bass'), rM = rnd(S.seed, 'melody'), rX = rnd(S.seed, 'fx');
-    const prog = Fl.prog, chordAt = b => prog[Math.floor(b / Fl.bpc) % prog.length];
+    // The variation number picks the chords and how the pad behaves, not only the details.
+    const rC = rnd(S.seed, 'chords');
+    const prog = pick(rC, Fl.progs), chordAt = b => prog[Math.floor(b / Fl.bpc) % prog.length];
+    const padMode = pick(rC, Fl.padModes), padWave = pick(rC, ['sawtooth', 'sawtooth', 'triangle']), padLo = pick(rC, [52, 55, 58]);
+    const padCut = lerp(Fl.padCut[0], Fl.padCut[1], 0.35 + rC() * 0.5), padIn = pick(rC, [0, 0, sec.intro]);
+    const bassMode = S.flavour === 1 ? pick(rB, ['roll', 'roll', 'off', 'gallop']) : S.flavour === 2 ? pick(rB, ['off', 'off', 'roll']) : 'poly';
     const h = r => (r() - 0.5) * 2 * Fl.hum;
 
     // per-track patterns
@@ -483,21 +495,30 @@
         const root = rootNote(S, ch, 31);
         for (let s = 0; s < 16; s++) {
           const t = T(s, rB); if (!S.ok(t)) continue;
-          if (S.flavour === 1 && s % 4 !== 0) bass(R, t, root + (s === 15 && b % 2 ? 7 : 0), S.stepD * 0.85, s % 4 === 2 ? 0.42 : 0.26, { type: 'roll', cut: 700 });
-          if (S.flavour === 2 && s % 4 === 2) bass(R, t, root + (s === 14 && b % 2 ? 12 : 0), S.stepD * 1.6, 0.45, { type: 'roll', cut: 1100, q: 6 });
-          if (S.flavour === 3 && polyBass[s] != null && s % 4 !== 0) bass(R, t, root + polyBass[s], S.stepD * 1.2, 0.3 + rB() * 0.15, { type: 'roll', cut: 520, drift: 10 });
+          const cut = S.flavour === 2 ? 1100 : 700;
+          if (bassMode === 'roll' && s % 4 !== 0) bass(R, t, root + (s === 15 && b % 2 ? 7 : 0), S.stepD * 0.85, s % 4 === 2 ? 0.42 : 0.26, { type: 'roll', cut });
+          if (bassMode === 'off' && s % 4 === 2) bass(R, t, root + (s === 14 && b % 2 ? 12 : 0), S.stepD * 1.6, 0.45, { type: 'roll', cut, q: 6 });
+          if (bassMode === 'gallop' && (s % 4 === 2 || s % 4 === 3)) bass(R, t, root + (s === 11 ? 12 : 0), S.stepD * 0.8, s % 4 === 2 ? 0.42 : 0.32, { type: 'roll', cut: 900 });
+          if (bassMode === 'poly' && polyBass[s] != null && s % 4 !== 0) bass(R, t, root + polyBass[s], S.stepD * 1.2, 0.3 + rB() * 0.15, { type: 'roll', cut: 520, drift: 10 });
         }
       }
 
       // pads: one call per chord
-      if (on.chords && b % Fl.bpc === 0) {
-        const t = S.T(b, 0), dur = Math.min(Fl.bpc, S.bars - b) * S.barD;
-        if (S.ok(t)) {
-          const p0 = clamp(b / Math.max(1, B), 0, 1), p1 = clamp((b + Fl.bpc) / Math.max(1, B), 0, 1), boost = bd ? 1.3 : 1;
-          pad(R, t, chordNotes(S, ch, 55), dur, Fl.padV * boost, {
-            cut0: lerp(Fl.padCut[0], Fl.padCut[1], p0) * boost, cut1: lerp(Fl.padCut[0], Fl.padCut[1], p1) * boost,
-            det: Fl.padDet, a: S.flavour === 2 ? 1.2 : 0.7, r: 1.2, drift: Fl.drift, verb: 0.4, width: 0.7
-          });
+      if (on.chords && b >= padIn) {
+        const notes = chordNotes(S, ch, padLo), boost = bd ? 1.3 : 1;
+        if (padMode === 'stab') {
+          // short offbeat chord stabs, into the delay
+          [2, 6, 10, 14].forEach(s => { const t = T(s); if (S.ok(t) && (s !== 10 || b % 2)) pad(R, t, notes, S.stepD * 1.4, Fl.padV * 1.6, { cut0: padCut * 1.2, det: Fl.padDet, wave: padWave, a: 0.005, r: 0.18, drift: Fl.drift, verb: 0.3, delay: 0.35, width: 0.5 }); });
+        } else if ((b - padIn) % Fl.bpc === 0 || b === padIn) {
+          const t = S.T(b, 0), left = Fl.bpc - ((b - padIn) % Fl.bpc), dur = Math.min(left, S.bars - b) * S.barD;
+          if (S.ok(t)) {
+            const swell = padMode === 'swell', p0 = clamp(b / Math.max(1, B), 0, 1), p1 = clamp((b + left) / Math.max(1, B), 0, 1);
+            pad(R, t, notes, dur, Fl.padV * boost, {
+              cut0: (swell ? lerp(Fl.padCut[0], Fl.padCut[1], p0) : padCut) * boost, cut1: swell ? lerp(Fl.padCut[0], Fl.padCut[1], p1) * boost : 0,
+              det: Fl.padDet, wave: padWave, a: swell ? 0.7 : 0.18, r: 0.5, drift: Fl.drift, verb: 0.4, width: 0.7,
+              gate: padMode === 'pulse' ? S.stepD * 2 : 0, gateT: t
+            });
+          }
         }
       }
 
@@ -521,8 +542,8 @@
       if (on.extra) {
         if ((b === sec.intro && b > 0) || (b === sec.bdE && sec.bdE > 0)) { const t = S.T(b, 0); if (S.ok(t)) crash(R, t, 0.18); }
         if (b === sec.bdE - 2) { const t = S.T(b, 0); if (S.ok(t)) riser(R, t, 2 * S.barD, 0.25); }
-        if (S.flavour === 3 && b % 8 === 4) { const t = S.T(b, 0); if (S.ok(t)) swell(R, t, 4 * S.barD, 0.12 + rX() * 0.06, { f1: 2000 + rX() * 3000 }); }
-        if (S.flavour === 2 && b % 16 === 8) { const t = S.T(b, 0); if (S.ok(t)) swell(R, t, 2 * S.barD, 0.08, { f0: 800, f1: 5000 }); }
+        if (S.flavour === 3 && b % 16 === 12 && rX() < 0.6) { const t = S.T(b, 0); if (S.ok(t)) swell(R, t, 4 * S.barD, 0.12 + rX() * 0.06, { f1: 2000 + rX() * 3000 }); }
+        if (S.flavour === 2 && b % 16 === 8 && rX() < 0.5) { const t = S.T(b, 0); if (S.ok(t)) swell(R, t, 2 * S.barD, 0.08, { f0: 800, f1: 5000 }); }
       }
     }
   }
