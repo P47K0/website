@@ -169,13 +169,13 @@ footer p{margin:0 0 8px;max-width:70ch}
   try { const saved = JSON.parse(localStorage.getItem('music-gen') || 'null'); if (saved && E.styles.some(s => s.id === saved.style)) { st = Object.assign(st, saved); st.brk = Object.assign({ mode: 'auto', at: 20, bars: 4 }, saved.brk); } } catch (e) {}
   const save = () => { try { localStorage.setItem('music-gen', JSON.stringify(st)); } catch (e) {} };
   const cur = () => E.styles.find(s => s.id === st.style);
-  const bpmOf = s => (s.tempo && st.bpm[s.id]) || s.bpm[1];
+  const bpmOf = s => (s.tempo && st.bpm[s.id]) || (s.flavourBpm && s.flavours && s.flavourBpm[st.flavour]) || s.bpm[1];
   const fmtS = x => Math.floor(x / 60) + ':' + (x % 60).toFixed(1).padStart(4, '0');
   const keyOf = s => st.key[s.id] != null ? st.key[s.id] : s.key;
   const isOn = l => st.layers[l.id] != null ? st.layers[l.id] : l.on;
   const keyName = (k, s) => NAMES[k] + (s.scale === 'major' ? ' major' : ' minor');
 
-  let buffer = null, rendered = null, actx = null, src = null, startAt = 0, offset = 0, raf = 0, busy = false;
+  let rendering = false, buffer = null, rendered = null, actx = null, src = null, startAt = 0, offset = 0, raf = 0, busy = false;
 
   /* ---------- controls ---------- */
   function drawControls() {
@@ -258,11 +258,14 @@ footer p{margin:0 0 8px;max-width:70ch}
     if (busy) return;
     busy = true; stop(); $('gen').disabled = true; $('gen').textContent = 'Generating…';
     $('waveMsg').textContent = 'Composing and rendering…'; $('waveMsg').hidden = false;
+    // Clear the old waveform so the message is readable.
+    rendering = true;
+    { const cv = $('cv'), g = cv.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height); }
     progress(0.02);
     const opts = settings();
     try {
       await new Promise(r => setTimeout(r, 30));
-      buffer = await E.render(opts, progress);
+      try { buffer = await E.render(opts, progress); } finally { rendering = false; }
       rendered = opts; offset = 0;
       $('waveMsg').hidden = true; showInfo();
       ['play', 'mp3', 'wav'].forEach(id => $(id).disabled = false);
@@ -309,6 +312,7 @@ footer p{margin:0 0 8px;max-width:70ch}
     const cv = $('cv'), w = cv.clientWidth, h = cv.clientHeight, dpr = window.devicePixelRatio || 1;
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); peaks = null; }
     const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+    if (rendering) return; // keep the area empty behind the 'Composing' message
     const bars = Math.max(40, Math.floor(w / 4));
     if (!buffer) {
       g.fillStyle = 'rgba(127,203,255,.12)';

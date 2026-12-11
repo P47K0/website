@@ -87,6 +87,7 @@
     let last = sum;
     if (o.sat) { const ws = c.createWaveShaper(); ws.curve = satCurve(o.sat); ws.oversample = '2x'; const pre = G(c, 0.9); last = chain(last, pre, ws); }
     const tone = F(c, 'lowpass', o.lp || 18000, 0.5), hp = F(c, 'highpass', 30, 0.7);
+    if (o.shelf) { const hs = c.createBiquadFilter(); hs.type = 'highshelf'; hs.frequency.value = 4500; hs.gain.value = o.shelf; last = chain(last, hs); }
     const comp = c.createDynamicsCompressor();
     comp.threshold.value = -16; comp.knee.value = 12; comp.ratio.value = 3; comp.attack.value = 0.012; comp.release.value = 0.25;
     R.out = G(c, 0);
@@ -571,7 +572,7 @@
     1: { progs: [[[0, 'm9'], [8, 'maj7'], [3, 'maj9'], [10, 'add9']], [[0, 'm7'], [5, 'm9'], [8, 'maj7'], [7, 'm7']], [[0, 'm9'], [0, 'm9'], [10, 'add9'], [8, 'maj7']], [[0, 'm7'], [3, 'maj7'], [10, 'sus2'], [5, 'm7']]], padModes: ['sustain', 'pulse', 'sustain', 'swell'], padSounds: ['saw', 'warm', 'strings', 'glass', 'hollow', 'choir'],
       // uplifting: start on or lean on the major chords (III, VI, VII) of the minor key
       brightProgs: [[[3, 'maj9'], [10, 'add9'], [8, 'maj7'], [10, 'sus2']], [[8, 'maj9'], [3, 'add9'], [10, 'add9'], [5, 'm9']], [[0, 'm9'], [8, 'maj9'], [3, 'add9'], [10, 'add9']], [[3, 'add9'], [8, 'maj7'], [0, 'm9'], [10, 'add9']]],
-      bpc: 4, swing: 0.03, hum: 0.001, drift: 0, sat: 0.8, lp: 17000, duck: 0.55, verbTime: 3.2, verbWet: 0.3, delayWet: 0.22, delayFb: 0.4, padDet: 10, padCut: [450, 3800], padV: 0.045 },
+      bpc: 4, swing: 0.03, hum: 0.001, drift: 0, sat: 0, lp: 17000, duck: 0.55, verbTime: 3.2, verbWet: 0.3, delayWet: 0.22, delayFb: 0.4, padDet: 10, padCut: [450, 3800], padV: 0.045 },
     2: { progs: [[[0, 'm9'], [8, 'maj9'], [5, 'm7'], [7, 'm7']], [[0, 'm9'], [3, 'maj7'], [8, 'maj9'], [10, 'dom7']], [[8, 'maj9'], [10, 'add9'], [0, 'm7'], [0, 'm9']], [[0, 'm7'], [7, 'm7'], [8, 'maj7'], [5, 'm9']]], padModes: ['sustain', 'stab', 'sustain', 'swell'], padSounds: ['saw', 'choir', 'strings', 'hollow', 'glass', 'warm'], bpc: 2, swing: 0.06, hum: 0.003, drift: 4, sat: 1.6, lp: 11000, duck: 0.4, verbTime: 3.6, verbWet: 0.36, delayWet: 0.3, delayFb: 0.5, padDet: 20, padCut: [1300, 2200], padV: 0.04 },
     3: { progs: [[[0, 'm7'], [0, 'sus2'], [10, 'add9'], [5, 'm7']], [[0, 'm7'], [0, 'm7'], [3, 'sus2'], [10, 'sus2']], [[0, 'sus2'], [5, 'm7'], [0, 'sus2'], [7, 'm7']], [[0, 'm9'], [10, 'add9'], [8, 'maj7'], [10, 'add9']]], padModes: ['sustain', 'pulse', 'stab', 'sustain'], padSounds: ['warm', 'glass', 'organ', 'hollow', 'saw', 'choir'], bpc: 4, swing: 0.12, hum: 0.012, drift: 14, sat: 0.6, lp: 15000, duck: 0.3, verbTime: 4.2, verbWet: 0.4, delayWet: 0.3, delayFb: 0.45, delayWobble: true, padDet: 12, padCut: [600, 1800], padV: 0.04 }
   };
@@ -582,13 +583,22 @@
     if (S.brk.mode === 'at') { const out = []; for (let b = S.brk.bar; b < S.B; b += S.brk.bars + 32) out.push([b, Math.min(b + S.brk.bars, S.B)]); return out; }
     return auto ? auto(S.B, S) : [];
   }
-  function houseAutoBreaks(B, S) {
+  function houseAutoBreaks(B) {
     if (B < 24) return [];
-    // Style 1 of the house styles: a long breakdown, about an eighth of the track (8-32 bars).
-    const len = S && S.flavour === 1 && B >= 64 ? clamp(Math.round(B / 8 / 4) * 4, 8, 32) : B >= 40 ? 8 : 4;
-    let s = Math.floor(B * 0.55 / 4) * 4, e = s + len;
-    if (e > B - 4) { e = B - 4; s = Math.max(4, e - len); }
+    let s = Math.floor(B * 0.55 / 4) * 4, e = s + (B >= 40 ? 8 : 4);
+    if (e > B - 4) { e = B - 4; s = e - 4; }
     return [[s, e]];
+  }
+  // Progressive house, per flavour. Style 1: one long breakdown (about an eighth of the track).
+  // Style 2: on long tracks two long breakdowns, early and late. Style 3: one short breakdown, late.
+  function progressiveAutoBreaks(B, S) {
+    if (B < 24) return [];
+    const at = (pos, len) => { let s = Math.floor(B * pos / 4) * 4, e = s + len; if (e > B - 4) { e = B - 4; s = Math.max(4, e - len); } return [s, e]; };
+    const f = S.flavour;
+    if (f === 1) return [at(0.55, B >= 64 ? clamp(Math.round(B / 8 / 4) * 4, 8, 32) : B >= 40 ? 8 : 4)];
+    if (f === 2 && B >= 96) { const len = clamp(Math.round(B / 10 / 4) * 4, 8, 32); return [at(0.23, len), at(0.7, len)]; }
+    if (f === 3) return [at(0.65, B >= 40 ? 8 : 4)];
+    return houseAutoBreaks(B);
   }
   function houseSections(S) {
     const B = S.B;
@@ -609,10 +619,10 @@
     const bassMode = S.flavour === 1 ? pick(rB, ['roll', 'roll', 'off', 'gallop']) : S.flavour === 2 ? pick(rB, ['off', 'off', 'roll']) : 'poly';
     const h = r => (r() - 0.5) * 2 * Fl.hum;
     // Style 1 on longer tracks: hi-hats fade in after a kick-and-bass intro and fade out before the end.
-    const s1 = S.flavour === 1, hatFade = s1 && B >= 32;
+    const s1 = S.flavour === 1, deep = S.flavour !== 2, hatFade = s1 && B >= 32;
     const hatIn0 = Math.round(B * 0.06), hatIn1 = Math.round(B * 0.14), hatOut0 = Math.round(B * 0.88);
     const hatAmt = b => !hatFade ? 1 : b < hatIn0 ? 0 : b < hatIn1 ? (b - hatIn0 + 1) / (hatIn1 - hatIn0 + 1) : b >= hatOut0 ? Math.max(0.5, 1 - 0.5 * (b - hatOut0 + 1) / (B - hatOut0 + 1)) : 1;
-    const hatV = s1 ? 3 : 1, softBreak = s1 && S.brk.mode === 'auto';
+    const hatV = [1, 3, 2, 2.5][S.flavour] || 1, softBreak = s1 && S.brk.mode === 'auto';
 
     // per-track patterns
     const arpBank = [[0, 1, 2, 3, 4, 3, 2, 1, 0, 1, 2, 3, 4, 5, 4, 3], [0, 2, 4, 2, 1, 3, 5, 3, 0, 2, 4, 2, 1, 3, 5, 6], [0, -1, 2, 1, 3, -1, 2, 4, 0, -1, 2, 1, 3, 4, 5, -1], [4, 3, 2, 0, 4, 3, 1, 0, 5, 3, 2, 0, 5, 3, 1, 2]];
@@ -638,7 +648,7 @@
         const kicks = [0, 4, 8, 12];
         if (S.flavour === 2 && b % 4 === 3) { kicks.pop(); kicks.push(14); }
         if (S.flavour === 2 && rD() < 0.25) kicks.push(7);
-        kicks.forEach(s => { const t = T(s, rD); if (S.ok(t)) { kick(R, t, s === 7 ? 0.5 : 0.95, s1 ? { f1: 42, len: 0.5 } : undefined); R.duckAt(t, Fl.duck); } });
+        kicks.forEach(s => { const t = T(s, rD); if (S.ok(t)) { kick(R, t, s === 7 ? 0.5 : 0.95, deep ? { f1: 42, len: 0.5 } : undefined); R.duckAt(t, Fl.duck); } });
         if (b >= sec.intro) {
           if (S.flavour === 3) [4, 12].forEach(s => { const t = T(s, rD); if (S.ok(t)) rim(R, t, 0.28, { f: 1500, verb: 0.2 }); });
           else [4, 12].forEach(s => { const t = T(s); if (S.ok(t)) clap(R, t, S.flavour === 1 ? 0.3 : 0.36); });
@@ -656,9 +666,9 @@
         for (let s = 0; s < 16; s++) {
           const t = T(s, rD); if (!S.ok(t)) continue;
           if (S.flavour === 3) {
-            shaker(R, t, 0.05 + rD() * 0.07, { pan: 0.25 });
+            shaker(R, t, (0.05 + rD() * 0.07) * hatV, { pan: s % 2 ? 0.45 : -0.25 });
             if (b >= sec.intro && congaPat[s]) conga(R, t, 0.2 + rD() * 0.12, congaPat[s], { pan: congaPat[s] > 220 ? 0.35 : -0.3 });
-            if (b >= sec.intro && s % 4 === 2) hat(R, t, 0.07, { open: true, pan: -0.2 });
+            if (b >= sec.intro && s % 4 === 2) hat(R, t, 0.07 * hatV, { open: true, pan: -0.2 });
           } else {
             if (S.flavour === 2 && rD() < 0.3) continue;
             if (ha <= 0) continue;
@@ -676,14 +686,15 @@
         const t = T(0); if (S.ok(t)) bass(R, t, rootNote(S, ch, 28), 2 * S.barD * 0.95, 0.2, { type: 'sub', dec: 1.5, sus: 0.6, rel: 0.4 });
       }
       if (on.bass && !bd && b >= sec.intro) {
-        const root = rootNote(S, ch, s1 ? 28 : 31);
+        const root = rootNote(S, ch, deep ? 28 : 31);
         for (let s = 0; s < 16; s++) {
           const t = T(s, rB); if (!S.ok(t)) continue;
           const cut = S.flavour === 2 ? 1100 : s1 ? 420 : 700;
           if (bassMode === 'roll' && s % 4 !== 0) bass(R, t, root + (s === 15 && b % 2 ? 7 : 0), S.stepD * 0.85, s % 4 === 2 ? 0.42 : 0.26, { type: 'roll', cut, sub: s1 ? 1.25 : 0, saw: s1 ? 0.14 : 0 });
           if (bassMode === 'off' && s % 4 === 2) bass(R, t, root + (s === 14 && b % 2 ? 12 : 0), S.stepD * 1.6, 0.45, { type: 'roll', cut, q: 6, sub: s1 ? 1.25 : 0, saw: s1 ? 0.14 : 0 });
           if (bassMode === 'gallop' && (s % 4 === 2 || s % 4 === 3)) bass(R, t, root + (s === 11 ? 12 : 0), S.stepD * 0.8, s % 4 === 2 ? 0.42 : 0.32, { type: 'roll', cut: s1 ? 520 : 900, sub: s1 ? 1.25 : 0, saw: s1 ? 0.14 : 0 });
-          if (bassMode === 'poly' && polyBass[s] != null && s % 4 !== 0) bass(R, t, root + polyBass[s], S.stepD * 1.2, 0.3 + rB() * 0.15, { type: 'roll', cut: 520, drift: 10 });
+          if (bassMode === 'poly' && s === 0) bass(R, t, root, S.stepD * 3, 0.3, { type: 'sub', dec: 0.3, sus: 0.5 });
+          if (bassMode === 'poly' && polyBass[s] != null && s % 4 !== 0) bass(R, t, root + polyBass[s], S.stepD * 1.2, 0.3 + rB() * 0.15, { type: 'roll', cut: 420, drift: 10, sub: 1.25, saw: 0.14 });
         }
       }
 
@@ -1057,9 +1068,9 @@
   const STYLES = {
     progressive: {
       label: 'Progressive house', blurb: 'Rolling bass, wide pads, a long build and a drop.',
-      bpm: [116, 120, 130], key: 9, scale: 'minor', flavours: true, play: progressive, autoBreaks: houseAutoBreaks,
+      bpm: [116, 120, 132], flavourBpm: { 2: 128 }, key: 9, scale: 'minor', flavours: true, play: progressive, autoBreaks: progressiveAutoBreaks,
       layers: [['drums', 'Drums'], ['bass', 'Bass'], ['chords', 'Pads'], ['melody', 'Arp / lead'], ['extra', 'Risers & FX']],
-      rig: (S, Fl) => ({ sat: Fl.sat, lp: Fl.lp, verbTime: Fl.verbTime, verbWet: Fl.verbWet, delayTime: S.beat * 0.75, delayWet: Fl.delayWet, delayFb: Fl.delayFb, delayWobble: Fl.delayWobble })
+      rig: (S, Fl) => ({ sat: [0, 0.8, Fl.sat, 1.0][S.flavour], shelf: S.flavour > 1 ? 6 : 0, lp: [0, Fl.lp, 15000, 16000][S.flavour], verbTime: Fl.verbTime, verbWet: Fl.verbWet, delayTime: S.beat * 0.75, delayWet: Fl.delayWet, delayFb: Fl.delayFb, delayWobble: Fl.delayWobble })
     },
     lounge: {
       label: 'Lounge house', blurb: 'Warm Rhodes chords, congas and a deep, soft groove.',
@@ -1104,8 +1115,8 @@
     const st = STYLES[opts.style];
     if (!st) return Promise.reject(new Error('Unknown style ' + opts.style));
     const L = clamp(+opts.length || 60, 5, 300);
-    const bpm = clamp(+opts.bpm || st.bpm[1], 40, 200);
     const flavour = st.flavours ? clamp(+opts.flavour || 1, 1, 3) : 0, Fl = flavour ? FLAVOURS[flavour] : {};
+    const bpm = clamp(+opts.bpm || (st.flavourBpm && st.flavourBpm[flavour]) || st.bpm[1], 40, 200);
     const Ctx = root.OfflineAudioContext || root.webkitOfflineAudioContext;
     const c = new Ctx(2, Math.ceil(L * SR), SR);
     const beat = 60 / bpm, stepD = beat / 4, barD = beat * 4;
@@ -1118,7 +1129,7 @@
     if (brk.mode === 'at') { const at = clamp(+bi.at || 0, 0.5, L - 1); brk.bar = Math.ceil((at - 0.02) / barD); t0 = at - brk.bar * barD; }
     const S = {
       key: ((+opts.key || 0) % 12 + 12) % 12, bpm, L, beat, stepD, barD, bars: Math.ceil((L - t0) / barD) + 1, B: Math.max(1, Math.floor((L - t0) / barD)),
-      seed: (+opts.seed || 1) >>> 0, on: layers, fl: Fl, flavour, brk,
+      seed: (+opts.seed || 1) >>> 0, on: layers, fl: Fl, flavour, brk, style: opts.style,
       T: (b, s) => t0 + b * barD + s * stepD + (s % 2 ? swing * stepD : 0),
       ok: t => t >= 0 && t < L - 0.05
     };
@@ -1178,7 +1189,7 @@
   const api = {
     KEYS, FLAVOUR_LABELS, render, toWav,
     // Electronic styles first, then the acoustic ones.
-    styles: ['progressive', 'lounge', 'minimal', 'lofi', 'pop', 'bossa', 'piano'].filter(id => STYLES[id]).map(id => ({ group: id === 'bossa' || id === 'piano' ? 'Acoustic' : 'Electronic', id, label: STYLES[id].label, blurb: STYLES[id].blurb, bpm: STYLES[id].bpm.slice(), key: STYLES[id].key, scale: STYLES[id].scale, flavours: STYLES[id].flavours, tempo: STYLES[id].tempo !== false, breaks: !!STYLES[id].autoBreaks, layers: STYLES[id].layers.map(l => ({ id: l[0], label: l[1], on: l[2] !== false })) }))
+    styles: ['progressive', 'lounge', 'minimal', 'lofi', 'pop', 'bossa', 'piano'].filter(id => STYLES[id]).map(id => ({ flavourBpm: STYLES[id].flavourBpm || null, group: id === 'bossa' || id === 'piano' ? 'Acoustic' : 'Electronic', id, label: STYLES[id].label, blurb: STYLES[id].blurb, bpm: STYLES[id].bpm.slice(), key: STYLES[id].key, scale: STYLES[id].scale, flavours: STYLES[id].flavours, tempo: STYLES[id].tempo !== false, breaks: !!STYLES[id].autoBreaks, layers: STYLES[id].layers.map(l => ({ id: l[0], label: l[1], on: l[2] !== false })) }))
   };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.MusicEngine = api;
