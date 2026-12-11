@@ -253,22 +253,56 @@
     out(R, g, R.music);
     oscs.forEach(n => { n.start(t); n.stop(end + 0.02); });
   }
+  // Pad sounds. The variation number picks one per track, so pads differ in character,
+  // not only in filter and chords.
+  const PAD_SOUNDS = {
+    saw: { waves: ['sawtooth'], gain: 1 },
+    warm: { waves: ['triangle', 'sine'], gain: 1.5, cut: 0.7, det: 0.6 },
+    hollow: { waves: ['square'], gain: 0.9, cut: 0.8, q: 2 },
+    strings: { waves: ['sawtooth'], gain: 1.1, cut: 1.4, det: 1.4, hp: 380, vib: 6, a: 1.5 },
+    glass: { fm: 2, gain: 1.6, cut: 2.2, det: 0.5 },
+    choir: { waves: ['sawtooth'], gain: 2.2, formants: [730, 1100, 2450] },
+    organ: { partials: [[1, 1], [2, 0.6], [3, 0.35], [4, 0.25]], gain: 1, cut: 2, det: 0.3 }
+  };
   function pad(R, t, notes, dur, v, o) {
     o = o || {};
-    const c = R.ctx, det = o.det || 9;
+    const c = R.ctx, P = PAD_SOUNDS[o.sound] || (o.wave ? { waves: [o.wave], gain: 1 } : PAD_SOUNDS.saw);
+    const det = (o.det || 9) * (P.det || 1), cutMul = P.cut || 1, vv = v * (P.gain || 1) / (P.waves ? P.waves.length : 1);
+    const all = o.air ? notes.concat([Math.max.apply(null, notes) + 12]) : notes;
     [-1, 1].forEach(side => {
-      const lp = F(c, 'lowpass', o.cut0 || 1200, o.q || 0.7), g = G(c, 0);
-      if (o.cut1) { lp.frequency.setValueAtTime(o.cut0, t); lp.frequency.linearRampToValueAtTime(o.cut1, t + dur); }
-      const end = adsr(g.gain, t, dur, v, o.a || 0.6, 0.5, 0.85, o.r || 0.9);
+      const lp = F(c, 'lowpass', (o.cut0 || 1200) * cutMul, P.q || o.q || 0.7), g = G(c, 0);
+      if (o.cut1) { lp.frequency.setValueAtTime(o.cut0 * cutMul, t); lp.frequency.linearRampToValueAtTime(o.cut1 * cutMul, t + dur); }
+      const end = adsr(g.gain, t, dur, vv, Math.max(o.a || 0.6, o.a > 0.05 && P.a ? P.a : 0), 0.5, 0.85, o.r || 0.9);
       END = end + 0.06;
-      notes.forEach(m => {
-        const os = O(c, o.wave || 'sawtooth', mtof(m));
-        os.detune.value = side * det + (R.nr() - 0.5) * 3;
-        os.connect(lp);
-        if (o.drift) drift(R, os, t, end, o.drift);
-        os.start(t); os.stop(end + 0.05);
+      let vib = null;
+      if (P.vib) { const l = O(c, 'sine', 5.2), lg = G(c, P.vib); chain(l, lg); l.start(t); l.stop(end + 0.05); vib = lg; }
+      all.forEach((m, i) => {
+        const f = mtof(m), lvl = i >= notes.length ? 0.4 : 1, oscs = [];
+        if (P.fm) {
+          const car = O(c, 'sine', f), mod = O(c, 'sine', f * P.fm), mg = G(c, f * 1.2);
+          chain(mod, mg, car.frequency); oscs.push(car, mod);
+          if (lvl === 1) car.connect(lp); else chain(car, G(c, lvl), lp);
+        } else if (P.partials) {
+          P.partials.forEach(([k, a]) => { const os = O(c, 'sine', f * k), pg = G(c, a * lvl); chain(os, pg, lp); oscs.push(os); });
+        } else {
+          P.waves.forEach(w => { const os = O(c, w, f); if (lvl === 1) os.connect(lp); else chain(os, G(c, lvl), lp); oscs.push(os); });
+        }
+        oscs.forEach(os => {
+          os.detune.value = side * det + (R.nr() - 0.5) * 3;
+          if (vib) vib.connect(os.detune);
+          if (o.drift) drift(R, os, t, end, o.drift);
+          os.start(t); os.stop(end + 0.05);
+        });
       });
-      lp.connect(g);
+      let tail = lp;
+      if (P.hp) { const hp = F(c, 'highpass', P.hp, 0.7); lp.connect(hp); tail = hp; }
+      if (P.formants) {
+        // vowel ("aah") formants: parallel band-passes, plus a little of the plain sound
+        const sum = G(c, 1), dry = G(c, 0.15); tail.connect(dry); dry.connect(sum);
+        P.formants.forEach((fq, i) => { const bp = F(c, 'bandpass', fq, 7), bg = G(c, [1, 0.6, 0.25][i]); chain(tail, bp, bg, sum); });
+        tail = sum;
+      }
+      tail.connect(g);
       let last = g;
       if (o.gate) {
         // rhythmic chopping: each pulse starts loud and fades
@@ -534,9 +568,9 @@
 
   /* ---------- styles ---------- */
   const FLAVOURS = {
-    1: { progs: [[[0, 'm9'], [8, 'maj7'], [3, 'maj9'], [10, 'add9']], [[0, 'm7'], [5, 'm9'], [8, 'maj7'], [7, 'm7']], [[0, 'm9'], [0, 'm9'], [10, 'add9'], [8, 'maj7']], [[0, 'm7'], [3, 'maj7'], [10, 'sus2'], [5, 'm7']]], padModes: ['sustain', 'pulse', 'sustain', 'swell'], bpc: 4, swing: 0.03, hum: 0.001, drift: 0, sat: 0, lp: 17000, duck: 0.55, verbTime: 3.2, verbWet: 0.3, delayWet: 0.22, delayFb: 0.4, padDet: 10, padCut: [250, 2600], padV: 0.045 },
-    2: { progs: [[[0, 'm9'], [8, 'maj9'], [5, 'm7'], [7, 'm7']], [[0, 'm9'], [3, 'maj7'], [8, 'maj9'], [10, 'dom7']], [[8, 'maj9'], [10, 'add9'], [0, 'm7'], [0, 'm9']], [[0, 'm7'], [7, 'm7'], [8, 'maj7'], [5, 'm9']]], padModes: ['sustain', 'stab', 'sustain', 'swell'], bpc: 2, swing: 0.06, hum: 0.003, drift: 4, sat: 1.6, lp: 11000, duck: 0.4, verbTime: 3.6, verbWet: 0.36, delayWet: 0.3, delayFb: 0.5, padDet: 20, padCut: [1300, 2200], padV: 0.04 },
-    3: { progs: [[[0, 'm7'], [0, 'sus2'], [10, 'add9'], [5, 'm7']], [[0, 'm7'], [0, 'm7'], [3, 'sus2'], [10, 'sus2']], [[0, 'sus2'], [5, 'm7'], [0, 'sus2'], [7, 'm7']], [[0, 'm9'], [10, 'add9'], [8, 'maj7'], [10, 'add9']]], padModes: ['sustain', 'pulse', 'stab', 'sustain'], bpc: 4, swing: 0.12, hum: 0.012, drift: 14, sat: 0.6, lp: 15000, duck: 0.3, verbTime: 4.2, verbWet: 0.4, delayWet: 0.3, delayFb: 0.45, delayWobble: true, padDet: 12, padCut: [600, 1800], padV: 0.04 }
+    1: { progs: [[[0, 'm9'], [8, 'maj7'], [3, 'maj9'], [10, 'add9']], [[0, 'm7'], [5, 'm9'], [8, 'maj7'], [7, 'm7']], [[0, 'm9'], [0, 'm9'], [10, 'add9'], [8, 'maj7']], [[0, 'm7'], [3, 'maj7'], [10, 'sus2'], [5, 'm7']]], padModes: ['sustain', 'pulse', 'sustain', 'swell'], padSounds: ['saw', 'warm', 'strings', 'glass', 'hollow', 'choir'], bpc: 4, swing: 0.03, hum: 0.001, drift: 0, sat: 0, lp: 17000, duck: 0.55, verbTime: 3.2, verbWet: 0.3, delayWet: 0.22, delayFb: 0.4, padDet: 10, padCut: [250, 2600], padV: 0.045 },
+    2: { progs: [[[0, 'm9'], [8, 'maj9'], [5, 'm7'], [7, 'm7']], [[0, 'm9'], [3, 'maj7'], [8, 'maj9'], [10, 'dom7']], [[8, 'maj9'], [10, 'add9'], [0, 'm7'], [0, 'm9']], [[0, 'm7'], [7, 'm7'], [8, 'maj7'], [5, 'm9']]], padModes: ['sustain', 'stab', 'sustain', 'swell'], padSounds: ['saw', 'choir', 'strings', 'hollow', 'glass', 'warm'], bpc: 2, swing: 0.06, hum: 0.003, drift: 4, sat: 1.6, lp: 11000, duck: 0.4, verbTime: 3.6, verbWet: 0.36, delayWet: 0.3, delayFb: 0.5, padDet: 20, padCut: [1300, 2200], padV: 0.04 },
+    3: { progs: [[[0, 'm7'], [0, 'sus2'], [10, 'add9'], [5, 'm7']], [[0, 'm7'], [0, 'm7'], [3, 'sus2'], [10, 'sus2']], [[0, 'sus2'], [5, 'm7'], [0, 'sus2'], [7, 'm7']], [[0, 'm9'], [10, 'add9'], [8, 'maj7'], [10, 'add9']]], padModes: ['sustain', 'pulse', 'stab', 'sustain'], padSounds: ['warm', 'glass', 'organ', 'hollow', 'saw', 'choir'], bpc: 4, swing: 0.12, hum: 0.012, drift: 14, sat: 0.6, lp: 15000, duck: 0.3, verbTime: 4.2, verbWet: 0.4, delayWet: 0.3, delayFb: 0.45, delayWobble: true, padDet: 12, padCut: [600, 1800], padV: 0.04 }
   };
 
   // Breaks are [startBar, endBar) pairs. "at": the first one starts at the chosen bar, then one every 32 bars.
@@ -564,6 +598,7 @@
     // The variation number picks the chords and how the pad behaves, not only the details.
     const rC = rnd(S.seed, 'chords');
     const prog = pick(rC, Fl.progs), chordAt = b => prog[Math.floor(b / Fl.bpc) % prog.length];
+    const rP = rnd(S.seed, 'padsound'), padSound = pick(rP, Fl.padSounds), padAir = rP() < 0.35;
     const padMode = pick(rC, Fl.padModes), padWave = pick(rC, ['sawtooth', 'sawtooth', 'triangle']), padLo = pick(rC, [52, 55, 58]);
     const padCut = lerp(Fl.padCut[0], Fl.padCut[1], 0.35 + rC() * 0.5), padIn = pick(rC, [0, 0, sec.intro]);
     const bassMode = S.flavour === 1 ? pick(rB, ['roll', 'roll', 'off', 'gallop']) : S.flavour === 2 ? pick(rB, ['off', 'off', 'roll']) : 'poly';
@@ -627,14 +662,14 @@
         const notes = chordNotes(S, ch, padLo), boost = bd ? 1.3 : 1;
         if (padMode === 'stab') {
           // short offbeat chord stabs, into the delay
-          [2, 6, 10, 14].forEach(s => { const t = T(s); if (S.ok(t) && (s !== 10 || b % 2)) pad(R, t, notes, S.stepD * 1.4, Fl.padV * 1.6, { cut0: padCut * 1.2, det: Fl.padDet, wave: padWave, a: 0.005, r: 0.18, drift: Fl.drift, verb: 0.3, delay: 0.35, width: 0.5 }); });
+          [2, 6, 10, 14].forEach(s => { const t = T(s); if (S.ok(t) && (s !== 10 || b % 2)) pad(R, t, notes, S.stepD * 1.4, Fl.padV * 1.6, { cut0: padCut * 1.2, det: Fl.padDet, sound: padSound === 'strings' || padSound === 'choir' ? 'saw' : padSound, a: 0.005, r: 0.18, drift: Fl.drift, verb: 0.3, delay: 0.35, width: 0.5 }); });
         } else if ((b - padIn) % Fl.bpc === 0 || b === padIn) {
           const t = S.T(b, 0), left = Fl.bpc - ((b - padIn) % Fl.bpc), dur = Math.min(left, S.bars - b) * S.barD;
           if (S.ok(t)) {
             const swell = padMode === 'swell', p0 = clamp(b / Math.max(1, B), 0, 1), p1 = clamp((b + left) / Math.max(1, B), 0, 1);
             pad(R, t, notes, dur, Fl.padV * boost, {
               cut0: (swell ? lerp(Fl.padCut[0], Fl.padCut[1], p0) : padCut) * boost, cut1: swell ? lerp(Fl.padCut[0], Fl.padCut[1], p1) * boost : 0,
-              det: Fl.padDet, wave: padWave, a: swell ? 0.7 : 0.18, r: 0.5, drift: Fl.drift, verb: 0.4, width: 0.7,
+              det: Fl.padDet, sound: padSound, air: padAir, a: swell ? 0.7 : 0.18, r: 0.5, drift: Fl.drift, verb: 0.4, width: 0.7,
               gate: padMode === 'pulse' ? S.stepD * 2 : 0, gateT: t
             });
           }
@@ -682,6 +717,7 @@
     const compA = [0, 3, 6, 10, 12], compB = [2, 6, 10, 13];
     const melIn = B >= 12 ? 4 : B >= 6 ? 2 : 0, drumIn = B >= 8 ? 2 : 0;
     const mel = melody8(rM, 0.8), melBase = 60 + S.key + (S.key < 6 ? 12 : 0);
+    const padSound = pick(rnd(S.seed, 'padsound'), ['strings', 'warm', 'choir', 'organ']);
 
     return function (b) {
       const ch = chordAt(b), T = (s, r, a) => S.T(b, s) + (r ? h(r, a) : 0);
@@ -730,7 +766,7 @@
       }
       // soft string pad
       if (on.extra && b >= Math.min(8, Math.floor(B / 2))) {
-        const t = S.T(b, 0); if (S.ok(t)) pad(R, t, chordNotes(S, ch, 60), S.barD, 0.018 + rX() * 0.004, { cut0: 1100, a: 0.5, r: 0.5, det: 6, verb: 0.5, width: 0.8 });
+        const t = S.T(b, 0); if (S.ok(t)) pad(R, t, chordNotes(S, ch, 60), S.barD, 0.018 + rX() * 0.004, { sound: padSound, cut0: 1100, a: 0.5, r: 0.5, det: 6, verb: 0.5, width: 0.8 });
       }
     }
   }
@@ -758,6 +794,7 @@
     if (!bassPat.length) bassPat.push([2, 0, 2]);
     const congaPat = []; for (let s = 0; s < 16; s++) congaPat.push(rD() < (s % 2 ? 0.2 : 0.32) ? pick(rD, [200, 260, 340]) : 0);
     const mel = melody8(rM, 0.45), melIn = Math.max(sec.intro, Math.floor(B * 0.35 / 2) * 2);
+    const padSound = pick(rnd(S.seed, 'padsound'), ['warm', 'strings', 'choir', 'glass', 'organ', 'saw']);
 
     return function (b) {
       const br = S.inBreak(b), bd = !!br, ch = chordAt(b), T = (s, r) => S.T(b, s) + (r ? h(r) : 0);
@@ -794,7 +831,7 @@
         });
       }
       if (on.extra) {
-        if (b % bpc === 0) { const t = S.T(b, 0); if (S.ok(t)) pad(R, t, chordNotes(S, ch, 48 + (lo - 55)), Math.min(bpc, S.bars - b) * S.barD, bd ? 0.03 : 0.018, { cut0: 900, a: 0.8, r: 1, det: 8, drift: Fl.drift, verb: 0.45, width: 0.8 }); }
+        if (b % bpc === 0) { const t = S.T(b, 0); if (S.ok(t)) pad(R, t, chordNotes(S, ch, 48 + (lo - 55)), Math.min(bpc, S.bars - b) * S.barD, bd ? 0.03 : 0.018, { sound: padSound, cut0: 900, a: 0.8, r: 1, det: 8, drift: Fl.drift, verb: 0.45, width: 0.8 }); }
         if (S.breaks.some(x => x[1] === b)) { const t = S.T(b, 0); if (S.ok(t)) crash(R, t, 0.12); }
         const rb = S.breaks.find(x => b === Math.max(x[0], x[1] - 2));
         if (rb) { const t = S.T(b, 0); if (S.ok(t)) riser(R, t, (rb[1] - b) * S.barD, 0.16); }
@@ -819,6 +856,7 @@
     if (!stabPat.length) stabPat.push(pick(rC, [3, 6, 10]));
     const blipPat = []; for (let s = 0; s < 32; s++) if (rM() < 0.13) blipPat.push([s, pick(rM, [0, 3, 5, 7, 10]) + 12 * pick(rM, [0, 1])]);
     const stabIn = Math.max(sec.intro, B >= 16 ? 4 : 1), blipIn = Math.max(sec.intro, Math.floor(B * 0.25));
+    const rP = rnd(S.seed, 'padsound'), stabSound = pick(rP, ['saw', 'hollow', 'glass', 'warm']), droneSound = pick(rP, ['saw', 'warm', 'choir', 'strings', 'glass', 'organ']), droneAir = rP() < 0.3;
 
     return function (b) {
       const br = S.inBreak(b), bd = !!br, ch = chordAt(b), T = (s, r) => S.T(b, s) + (r ? h(r) : 0);
@@ -843,14 +881,14 @@
       }
       if (on.chords && b >= stabIn) {
         const notes = chordNotes(S, ch, 57), cut = 600 + 1400 * (0.5 + 0.5 * Math.sin(b / 6));
-        stabPat.forEach(s => { const t = T(s, rC); if (S.ok(t)) pad(R, t, notes, S.stepD * 0.9, Fl.padV * 1.5, { cut0: bd ? cut * 1.4 : cut, a: 0.004, r: 0.12, det: 6, delay: 0.45, verb: 0.25, width: 0.4, drift: Fl.drift }); });
+        stabPat.forEach(s => { const t = T(s, rC); if (S.ok(t)) pad(R, t, notes, S.stepD * 0.9, Fl.padV * 1.5, { sound: stabSound, cut0: bd ? cut * 1.4 : cut, a: 0.004, r: 0.12, det: 6, delay: 0.45, verb: 0.25, width: 0.4, drift: Fl.drift }); });
       }
       if (on.melody && b >= blipIn && b % 8 < 6) {
         const base = 60 + S.key + (S.key > 6 ? -12 : 0) + 12;
         blipPat.forEach(([s, iv]) => { if (Math.floor(s / 16) !== b % 2) return; const t = T(s % 16, rM); if (S.ok(t)) blip(R, t, base + iv, 0.07, { pan: ((s % 4) - 1.5) * 0.3, delay: 0.4, d: 0.08 }); });
       }
       if (on.extra) {
-        if (b % bpc === 0) { const t = S.T(b, 0); if (S.ok(t)) pad(R, t, chordNotes(S, ch, 48), Math.min(bpc, S.bars - b) * S.barD, bd ? 0.03 : 0.014, { cut0: 500, a: 1.5, r: 1.5, det: 10, drift: Fl.drift, verb: 0.5, width: 0.9 }); }
+        if (b % bpc === 0) { const t = S.T(b, 0); if (S.ok(t)) pad(R, t, chordNotes(S, ch, 48), Math.min(bpc, S.bars - b) * S.barD, bd ? 0.03 : 0.014, { sound: droneSound, air: droneAir, cut0: 500, a: 1.5, r: 1.5, det: 10, drift: Fl.drift, verb: 0.5, width: 0.9 }); }
         if (S.breaks.some(x => x[1] === b)) { const t = S.T(b, 0); if (S.ok(t)) crash(R, t, 0.14); }
         const rb = S.breaks.find(x => b === Math.max(x[0], x[1] - 2));
         if (rb) { const t = S.T(b, 0); if (S.ok(t)) riser(R, t, (rb[1] - b) * S.barD, 0.2); }
@@ -916,6 +954,7 @@
     const pianoPat = pick(rC, [[0, 4, 8, 12], [0, 3, 6, 8, 11, 14], [0, 6, 8, 14], [0, 2, 4, 6, 8, 10, 12, 14]]);
     const kicks = pick(rD, [[0, 8], [0, 8, 10], [0, 6, 8]]);
     const mel = melody8(rM, 0.85), intro = B >= 12 ? 2 : 0, melIn = B >= 16 ? 4 : B >= 8 ? 2 : 0;
+    const padSound = pick(rnd(S.seed, 'padsound'), ['saw', 'warm', 'strings', 'glass', 'hollow']);
 
     return function (b) {
       const bd = !!S.inBreak(b), ch = chordAt(b), T = s => S.T(b, s);
@@ -943,7 +982,7 @@
           const t = S.T(bar, step); if (S.ok(t)) pluck(R, t, m, 0.1, { wave: 'triangle', cut: 3500, d: Math.min(0.6, len * S.stepD + 0.1), delay: 0.2, verb: 0.25, pan: 0.1 });
         });
       }
-      if (on.extra && b >= intro) { const t = T(0); if (S.ok(t)) pad(R, t, chordNotes(S, ch, 60), S.barD, bd ? 0.03 : 0.018, { cut0: 1500, a: 0.4, r: 0.4, det: 8, verb: 0.4, width: 0.8 }); }
+      if (on.extra && b >= intro) { const t = T(0); if (S.ok(t)) pad(R, t, chordNotes(S, ch, 60), S.barD, bd ? 0.03 : 0.018, { sound: padSound, cut0: 1500, a: 0.4, r: 0.4, det: 8, verb: 0.4, width: 0.8 }); }
     };
   }
 
@@ -954,6 +993,7 @@
     const bpc = pick(rC, [1, 2]), chordAt = b => prog[Math.floor(b / bpc) % prog.length];
     const arp = pick(rC, [[0, 1, 2, 3, 2, 1, 0, 1], [0, 2, 1, 3, 0, 2, 1, 3], [0, 1, 2, 3, 4, 3, 2, 1], [0, 2, 3, 1, 2, 4, 3, 2]]);
     const mel = melody8(rM, 0.55), melIn = B >= 12 ? 4 : B >= 6 ? 2 : 0;
+    const padSound = pick(rnd(S.seed, 'padsound'), ['strings', 'warm', 'choir', 'glass']);
     const rub = r => (r() - 0.5) * 0.016;
 
     return function (b) {
@@ -972,14 +1012,14 @@
           const t = S.T(bar, step) + rub(rM); if (S.ok(t)) piano(R, t, m, len * S.stepD, 0.085);
         });
       }
-      if (on.extra && b % bpc === 0) { const t = T(0); if (S.ok(t)) pad(R, t, chordNotes(S, ch, 60), Math.min(bpc, S.bars - b) * S.barD, 0.015, { wave: 'triangle', cut0: 1200, a: 1.2, r: 1.2, det: 6, verb: 0.5, width: 0.9 }); }
+      if (on.extra && b % bpc === 0) { const t = T(0); if (S.ok(t)) pad(R, t, chordNotes(S, ch, 60), Math.min(bpc, S.bars - b) * S.barD, 0.015, { sound: padSound, cut0: 1200, a: 1.2, r: 1.2, det: 6, verb: 0.5, width: 0.9 }); }
     };
   }
 
   /* ---------- catalogue ---------- */
   const STYLES = {
     progressive: {
-      label: 'Electronic music', blurb: 'Driving house groove, wide pads, builds and drops.',
+      label: 'Progressive house', blurb: 'Rolling bass, wide pads, a long build and a drop.',
       bpm: [116, 122, 130], key: 9, scale: 'minor', flavours: true, play: progressive, autoBreaks: houseAutoBreaks,
       layers: [['drums', 'Drums'], ['bass', 'Bass'], ['chords', 'Pads'], ['melody', 'Arp / lead'], ['extra', 'Risers & FX']],
       rig: (S, Fl) => ({ sat: Fl.sat, lp: Fl.lp, verbTime: Fl.verbTime, verbWet: Fl.verbWet, delayTime: S.beat * 0.75, delayWet: Fl.delayWet, delayFb: Fl.delayFb, delayWobble: Fl.delayWobble })
