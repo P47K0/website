@@ -54,6 +54,9 @@ button.primary:hover{background:var(--acc2)}
 .chips.styles{display:block}
 .style-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px}
 .style-grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.style-grid.five{grid-template-columns:repeat(6,minmax(0,1fr))}
+.style-grid.five .style-btn{grid-column:span 2}
+.style-grid.five .style-btn:nth-child(n+4){grid-column:span 3}
 .group{margin:12px 0 6px;color:var(--faint);font-size:13px}
 .group:first-child{margin-top:0}
 .style-btn{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;text-align:left;padding:10px 14px}
@@ -73,7 +76,7 @@ select,input[type=number]{font:16px Inter,sans-serif;min-height:44px;padding:0 1
 footer{border-top:1px solid var(--line);padding:20px 0 40px;color:var(--dim);font-size:14px}
 footer p{margin:0 0 8px;max-width:70ch}
 @media(max-width:720px){.controls{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:600px){.style-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.style-grid .style-btn:last-child:nth-child(odd){grid-column:1/-1}.style-btn{min-height:48px}.style-btn small{display:none}}
+@media(max-width:600px){.style-grid,.style-grid.five{grid-template-columns:repeat(2,minmax(0,1fr))}.style-grid.five .style-btn,.style-grid.five .style-btn:nth-child(n+4){grid-column:auto}.style-grid .style-btn:last-child:nth-child(odd){grid-column:1/-1}.style-btn{min-height:48px}.style-btn small{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -169,7 +172,7 @@ footer p{margin:0 0 8px;max-width:70ch}
   /* ---------- controls ---------- */
   function drawControls() {
     const s = cur();
-    $('styles').innerHTML = ['Electronic', 'Acoustic'].map(gr => `<p class="group">${gr}</p><div class="style-grid${gr === 'Acoustic' ? ' two' : ''}">` +
+    $('styles').innerHTML = ['Electronic', 'Acoustic'].map(gr => `<p class="group">${gr}</p><div class="style-grid${gr === 'Acoustic' ? ' two' : ' five'}">` +
       E.styles.filter(x => x.group === gr).map(x => `<button type="button" class="style-btn" data-style="${x.id}" aria-pressed="${x.id === s.id}">${x.label}<small>${x.blurb}</small></button>`).join('') + '</div>').join('');
     $('flavourCard').hidden = !s.flavours;
     $('flavours').innerHTML = [1, 2, 3].map(f => `<button type="button" data-flavour="${f}" aria-pressed="${st.flavour === f}">${FLAV[f]}</button>`).join('');
