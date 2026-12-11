@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Free royalty-free music generator: background music for videos | Patrick Koorevaar</title>
 <meta name="claude:search" content="A browser music generator: pick a style such as progressive house or bossa nova, set tempo, key, length and which instruments play, then generate, listen and download the track as WAV or MP3. Dark page with a large waveform player above the controls. Every sound is synthesized in code, no samples, free to use.">
-<meta name="description" content="Free royalty-free background music generator for videos, reels and podcasts. Pick progressive, lounge or minimal house, lo-fi, synth-pop, bossa nova or piano, set tempo, key and length, and download WAV or MP3. No sign-up, no attribution.">
+<meta name="description" content="Free royalty-free background music generator for videos, reels and podcasts. Pick progressive, lounge, minimal or acid house, lo-fi, synth-pop, bossa nova or piano, set tempo, key and length, and download WAV or MP3. No sign-up, no attribution.">
 <link rel="canonical" href="https://www.koorevaar.com/music/">
 <meta property="og:title" content="Free royalty-free music generator">
 <meta property="og:description" content="Royalty-free tracks composed and synthesized in your browser. Pick a style, shape it, download.">
@@ -17,7 +17,7 @@
 <meta name="twitter:description" content="Background music for videos, made in your browser. Seven styles, WAV and MP3, free to use.">
 <meta name="twitter:image" content="https://www.koorevaar.com/og-image.jpg">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"WebApplication","name":"Music generator","url":"https://www.koorevaar.com/music/","applicationCategory":"MultimediaApplication","operatingSystem":"Any (web browser)","description":"Free royalty-free background music generator. Styles: progressive house, lounge house, minimal house, lo-fi, synth-pop, bossa nova and piano. Download WAV or MP3.","offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"author":{"@type":"Person","name":"Patrick Koorevaar","url":"https://www.koorevaar.com/"}}
+{"@context":"https://schema.org","@type":"WebApplication","name":"Music generator","url":"https://www.koorevaar.com/music/","applicationCategory":"MultimediaApplication","operatingSystem":"Any (web browser)","description":"Free royalty-free background music generator. Styles: progressive house, lounge house, minimal house, acid house, lo-fi, synth-pop, bossa nova and piano. Download WAV or MP3.","offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"author":{"@type":"Person","name":"Patrick Koorevaar","url":"https://www.koorevaar.com/"}}
 </script>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <style>
@@ -63,6 +63,7 @@ button.primary:hover{background:var(--acc2)}
 .style-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px}
 .style-grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}
 .style-grid.five{grid-template-columns:repeat(6,minmax(0,1fr))}
+.style-grid.six{grid-template-columns:repeat(3,minmax(0,1fr))}
 .style-grid.five .style-btn{grid-column:span 2}
 .style-grid.five .style-btn:nth-child(n+4){grid-column:span 3}
 .group{margin:12px 0 6px;color:var(--faint);font-size:13px}
@@ -84,7 +85,7 @@ select,input[type=number]{font:16px Inter,sans-serif;min-height:44px;padding:0 1
 footer{border-top:1px solid var(--line);padding:20px 0 40px;color:var(--dim);font-size:14px}
 footer p{margin:0 0 8px;max-width:70ch}
 @media(max-width:720px){.controls{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:600px){.style-grid,.style-grid.five{grid-template-columns:repeat(2,minmax(0,1fr))}.style-grid.five .style-btn,.style-grid.five .style-btn:nth-child(n+4){grid-column:auto}.style-grid .style-btn:last-child:nth-child(odd){grid-column:1/-1}.style-btn{min-height:48px}.style-btn small{display:none}}
+@media(max-width:600px){.style-grid,.style-grid.five,.style-grid.six{grid-template-columns:repeat(2,minmax(0,1fr))}.style-grid.five .style-btn,.style-grid.five .style-btn:nth-child(n+4){grid-column:auto}.style-grid .style-btn:last-child:nth-child(odd){grid-column:1/-1}.style-btn{min-height:48px}.style-btn small{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -108,6 +109,7 @@ footer p{margin:0 0 8px;max-width:70ch}
       <div class="info" id="info">Nothing generated yet.</div>
       <button id="mp3" type="button" disabled>Download MP3</button>
       <button id="wav" type="button" disabled>Download WAV</button>
+      <button id="share" type="button" disabled hidden>Share</button>
     </div>
   </section>
 
@@ -117,7 +119,7 @@ footer p{margin:0 0 8px;max-width:70ch}
       <div class="chips styles" id="styles"></div>
     </div>
     <div class="card full" id="flavourCard" hidden>
-      <h2>Flavour</h2>
+      <h2>Character</h2>
       <div class="chips" id="flavours"></div>
     </div>
     <div class="card">
@@ -161,29 +163,39 @@ footer p{margin:0 0 8px;max-width:70ch}
   const E = window.MusicEngine;
   const $ = id => document.getElementById(id);
   const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
-  const FLAV = { 1: 'Style 1', 2: 'Style 2', 3: 'Style 3' };
+  const FLAV = E.FLAVOUR_LABELS;
   const fmt = s => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
 
   // settings, remembered per viewer
-  let st = { style: E.styles[0].id, flavour: 1, bpm: {}, key: {}, length: 60, seed: 1, layers: {}, brk: { mode: 'auto', at: 20, bars: 4 } };
+  let st = { style: E.styles[0].id, flavour: 4, bpm: {}, key: {}, length: 60, seed: 1, layers: {}, brk: { mode: 'auto', at: 20, bars: 4 } };
   try { const saved = JSON.parse(localStorage.getItem('music-gen') || 'null'); if (saved && E.styles.some(s => s.id === saved.style)) { st = Object.assign(st, saved); st.brk = Object.assign({ mode: 'auto', at: 20, bars: 4 }, saved.brk); } } catch (e) {}
   const save = () => { try { localStorage.setItem('music-gen', JSON.stringify(st)); } catch (e) {} };
   const cur = () => E.styles.find(s => s.id === st.style);
-  const bpmOf = s => (s.tempo && st.bpm[s.id]) || s.bpm[1];
+  const bpmOf = s => (s.tempo && st.bpm[s.id]) || (s.flavourBpm && s.flavours && s.flavourBpm[st.flavour]) || s.bpm[1];
   const fmtS = x => Math.floor(x / 60) + ':' + (x % 60).toFixed(1).padStart(4, '0');
   const keyOf = s => st.key[s.id] != null ? st.key[s.id] : s.key;
   const isOn = l => st.layers[l.id] != null ? st.layers[l.id] : l.on;
   const keyName = (k, s) => NAMES[k] + (s.scale === 'major' ? ' major' : ' minor');
 
-  let buffer = null, rendered = null, actx = null, src = null, startAt = 0, offset = 0, raf = 0, busy = false;
+  let rendering = false, buffer = null, rendered = null, offset = 0, raf = 0, busy = false, url = null, unlocked = false;
+  // Playback goes through an <audio> element, not Web Audio: on iPhone, Web Audio is muted by the
+  // silent switch, while media elements (like the downloaded file) still play.
+  const au = new Audio(); au.preload = 'auto';
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+  const playing = () => !au.paused && !au.ended;
+  // 0.1 s of silence, played inside the Generate click so iOS lets the element play after rendering.
+  const silentWav = () => { const n = 4410, b = new ArrayBuffer(44 + n * 2), v = new DataView(b), w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+    w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, 44100, true); v.setUint32(28, 88200, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+    return URL.createObjectURL(new Blob([b], { type: 'audio/wav' })); };
 
   /* ---------- controls ---------- */
   function drawControls() {
     const s = cur();
-    $('styles').innerHTML = ['Electronic', 'Acoustic'].map(gr => `<p class="group">${gr}</p><div class="style-grid${gr === 'Acoustic' ? ' two' : ' five'}">` +
+    $('styles').innerHTML = ['Electronic', 'Acoustic'].map(gr => `<p class="group">${gr}</p><div class="style-grid ${({ 2: 'two', 5: 'five', 6: 'six' })[E.styles.filter(x => x.group === gr).length] || ''}">` +
       E.styles.filter(x => x.group === gr).map(x => `<button type="button" class="style-btn" data-style="${x.id}" aria-pressed="${x.id === s.id}">${x.label}<small>${x.blurb}</small></button>`).join('') + '</div>').join('');
     $('flavourCard').hidden = !s.flavours;
-    $('flavours').innerHTML = [1, 2, 3].map(f => `<button type="button" data-flavour="${f}" aria-pressed="${st.flavour === f}">${FLAV[f]}</button>`).join('');
+    $('flavours').innerHTML = [4, 1, 2, 3].map(f => `<button type="button" data-flavour="${f}" aria-pressed="${st.flavour === f}">${s.flavourLabels[f]}</button>`).join('');
     $('layers').innerHTML = s.layers.map(l => `<button type="button" data-layer="${l.id}" aria-pressed="${isOn(l)}">${l.label}</button>`).join('');
     $('bpmRow').hidden = !s.tempo;
     const b = $('bpm'); b.min = s.bpm[0]; b.max = s.bpm[2]; b.value = bpmOf(s); $('bpmOut').textContent = b.value + ' BPM';
@@ -247,27 +259,34 @@ footer p{margin:0 0 8px;max-width:70ch}
   function showInfo() {
     const r = rendered, s = E.styles.find(x => x.id === r.style);
     $('info').classList.remove('stale');
-    $('info').innerHTML = `<b>${s.label}${r.flavour ? ' · ' + FLAV[r.flavour] : ''}</b> · ${r.bpm} BPM · ${keyName(r.key, s)} · ${fmt(r.length)} · variation ${r.seed}${r.break.mode === 'at' ? ' · break at ' + fmtS(r.break.at) : ''}`;
+    $('info').innerHTML = `<b>${s.label}${r.flavour ? ' · ' + s.flavourLabels[r.flavour] : ''}</b> · ${r.bpm} BPM · ${keyName(r.key, s)} · ${fmt(r.length)} · variation ${r.seed}${r.break.mode === 'at' ? ' · break at ' + fmtS(r.break.at) : ''}`;
   }
   // Usage count (no personal data): one beacon per Generate or download press.
   const track = f => { try { navigator.sendBeacon && navigator.sendBeacon('/api/music-usage', new URLSearchParams({ f })); } catch (e) {} };
   $('gen').addEventListener('click', async () => {
     if (!busy) track('generate');
-    // Create/resume the audio output inside the click: iOS Safari only allows it during a user gesture.
-    try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch (e) {}
     if (busy) return;
+    // Unlock the audio element inside the click: iOS only allows play() during a user gesture.
+    if (!unlocked) { unlocked = true; try { au.src = silentWav(); const p = au.play(); if (p) p.then(() => au.pause()).catch(() => {}); } catch (e) {} }
     busy = true; stop(); $('gen').disabled = true; $('gen').textContent = 'Generating…';
     $('waveMsg').textContent = 'Composing and rendering…'; $('waveMsg').hidden = false;
+    // Clear the old waveform so the message is readable.
+    rendering = true;
+    { const cv = $('cv'), g = cv.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height); }
     progress(0.02);
     const opts = settings();
     try {
       await new Promise(r => setTimeout(r, 30));
-      buffer = await E.render(opts, progress);
+      try { buffer = await E.render(opts, progress); } finally { rendering = false; }
       rendered = opts; offset = 0;
+      if (url) URL.revokeObjectURL(url);
+      url = URL.createObjectURL(new Blob([E.toWav(buffer)], { type: 'audio/wav' })); au.src = url;
       $('waveMsg').hidden = true; showInfo();
-      ['play', 'mp3', 'wav'].forEach(id => $(id).disabled = false);
+      ['play', 'mp3', 'wav', 'share'].forEach(id => $(id).disabled = false); $('share').textContent = 'Share';
       drawWave(0);
       play();
+      // Prepare the MP3 in the background, so Share can open the share sheet straight from a tap.
+      if (canShareFiles) setTimeout(() => encodeMp3().catch(() => {}), 500);
     } catch (e) {
       $('waveMsg').textContent = 'Could not render: ' + (e && e.message || e);
     } finally {
@@ -277,29 +296,27 @@ footer p{margin:0 0 8px;max-width:70ch}
 
   /* ---------- playback ---------- */
   function play() {
-    if (!buffer) return;
-    try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
-    if (actx.state === 'suspended') actx.resume();
+    if (!buffer || !url) return;
     stop(true);
-    src = actx.createBufferSource(); src.buffer = buffer; src.connect(actx.destination);
-    src.onended = () => { if (src && actx.currentTime - startAt + offset >= buffer.duration - 0.05) { offset = 0; stop(); drawWave(0); } };
-    startAt = actx.currentTime; src.start(0, offset);
+    try { au.currentTime = offset; } catch (e) {}
+    const p = au.play(); if (p) p.catch(() => { cancelAnimationFrame(raf); $('play').textContent = 'Play'; });
     $('play').textContent = 'Stop';
     const tick = () => { drawWave(pos()); raf = requestAnimationFrame(tick); };
     raf = requestAnimationFrame(tick);
   }
-  function pos() { return src && actx ? Math.min(buffer.duration, offset + actx.currentTime - startAt) : offset; }
+  function pos() { return playing() ? Math.min(buffer.duration, au.currentTime) : offset; }
+  au.addEventListener('ended', () => { offset = 0; stop(true); drawWave(0); });
   function stop(keep) {
-    if (src) { if (keep !== true) offset = pos(); src.onended = null; try { src.stop(); } catch (e) {} src = null; }
+    if (playing()) { if (keep !== true) offset = au.currentTime; au.pause(); }
     cancelAnimationFrame(raf);
     $('play').textContent = 'Play';
   }
-  $('play').addEventListener('click', () => { if (src) { stop(); drawWave(offset); } else play(); });
+  $('play').addEventListener('click', () => { if (playing()) { stop(); drawWave(offset); } else play(); });
   document.addEventListener('keydown', e => {
     if (e.code !== 'Space' || /INPUT|SELECT|BUTTON|TEXTAREA/.test(e.target.tagName) || !buffer) return;
-    e.preventDefault(); if (src) { stop(); drawWave(offset); } else play();
+    e.preventDefault(); if (playing()) { stop(); drawWave(offset); } else play();
   });
-  function seek(frac) { if (!buffer) return; const was = !!src; stop(); offset = Math.max(0, Math.min(0.999, frac)) * buffer.duration; drawWave(offset); if (was) play(); }
+  function seek(frac) { if (!buffer) return; const was = playing(); stop(); offset = Math.max(0, Math.min(0.999, frac)) * buffer.duration; drawWave(offset); if (was) play(); }
   $('wave').addEventListener('click', e => { const r = $('wave').getBoundingClientRect(); seek((e.clientX - r.left) / r.width); });
   $('wave').addEventListener('keydown', e => { if (!buffer) return; if (e.key === 'ArrowRight') seek(pos() / buffer.duration + 0.05); if (e.key === 'ArrowLeft') seek(pos() / buffer.duration - 0.05); });
 
@@ -309,6 +326,7 @@ footer p{margin:0 0 8px;max-width:70ch}
     const cv = $('cv'), w = cv.clientWidth, h = cv.clientHeight, dpr = window.devicePixelRatio || 1;
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); peaks = null; }
     const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+    if (rendering) return; // keep the area empty behind the 'Composing' message
     const bars = Math.max(40, Math.floor(w / 4));
     if (!buffer) {
       g.fillStyle = 'rgba(127,203,255,.12)';
@@ -340,7 +358,7 @@ footer p{margin:0 0 8px;max-width:70ch}
   if (inClaude) { $('wav').hidden = true; window.claude.use('downloads').then(d => { dl = d; if (!d) $('mp3').hidden = true; }, () => { $('mp3').hidden = true; }); }
   const fileName = ext => {
     const r = rendered, s = E.styles.find(x => x.id === r.style);
-    return ['koorevaar', s.label.toLowerCase().replace(/\s+/g, '-'), r.flavour ? 'style' + r.flavour : '', r.bpm + 'bpm', E.KEYS[r.key] + (s.scale === 'major' ? '' : 'm'), 'v' + r.seed].filter(Boolean).join('-').replace('#', 's') + '.' + ext;
+    return ['koorevaar', s.label.toLowerCase().replace(/\s+/g, '-'), r.flavour ? s.flavourLabels[r.flavour].toLowerCase().replace(/ and /g, '-').replace(/\s+/g, '-') : '', r.bpm + 'bpm', E.KEYS[r.key] + (s.scale === 'major' ? '' : 'm'), 'v' + r.seed].filter(Boolean).join('-').replace('#', 's') + '.' + ext;
   };
   async function deliver(blob, name) {
     if (inClaude) {
@@ -359,25 +377,65 @@ footer p{margin:0 0 8px;max-width:70ch}
     if (!lame) lame = loadScript('lame.min.js').catch(e => { lame = null; throw e; });
     return lame;
   }
+  // One MP3 per generated track, encoded once (in the background after Generate) and reused
+  // by Download MP3 and Share.
+  let mp3 = null; // { buf, promise, blob }
+  function encodeMp3(onProgress) {
+    if (mp3 && mp3.buf === buffer) return mp3.promise;
+    const buf = buffer, job = { buf, blob: null };
+    job.promise = (async () => {
+      await loadLame();
+      const enc = new window.lamejs.Mp3Encoder(2, buf.sampleRate, 192);
+      const toI16 = d => { const o = new Int16Array(d.length); for (let i = 0; i < d.length; i++) { const x = Math.max(-1, Math.min(1, d[i])); o[i] = x < 0 ? x * 32768 : x * 32767; } return o; };
+      const L = toI16(buf.getChannelData(0)), R = toI16(buf.getChannelData(1)), parts = [], blk = 1152 * 40;
+      for (let i = 0; i < L.length; i += blk) {
+        const p = enc.encodeBuffer(L.subarray(i, i + blk), R.subarray(i, i + blk)); if (p.length) parts.push(new Uint8Array(p));
+        if ((i / blk) % 10 === 0) { if (onProgress && mp3 === job) onProgress(i / L.length); await new Promise(r => setTimeout(r)); }
+      }
+      const f = enc.flush(); if (f.length) parts.push(new Uint8Array(f));
+      job.blob = new Blob(parts, { type: 'audio/mpeg' });
+      return job.blob;
+    })();
+    job.promise.catch(() => { if (mp3 === job) mp3 = null; });
+    mp3 = job;
+    return job.promise;
+  }
   $('mp3').addEventListener('click', async () => {
     if (buffer) track('download-mp3');
     if (!buffer || busy) return;
-    busy = true; const btn = $('mp3'); btn.disabled = true; btn.textContent = 'Encoding…';
+    const btn = $('mp3'); btn.disabled = true; btn.textContent = 'Encoding…';
     try {
-      await loadLame();
-      const enc = new window.lamejs.Mp3Encoder(2, buffer.sampleRate, 192);
-      const toI16 = d => { const o = new Int16Array(d.length); for (let i = 0; i < d.length; i++) { const s = Math.max(-1, Math.min(1, d[i])); o[i] = s < 0 ? s * 32768 : s * 32767; } return o; };
-      const L = toI16(buffer.getChannelData(0)), R = toI16(buffer.getChannelData(1)), parts = [], blk = 1152 * 40;
-      for (let i = 0; i < L.length; i += blk) {
-        const p = enc.encodeBuffer(L.subarray(i, i + blk), R.subarray(i, i + blk)); if (p.length) parts.push(new Uint8Array(p));
-        if ((i / blk) % 10 === 0) { progress(i / L.length); await new Promise(r => setTimeout(r)); }
-      }
-      const f = enc.flush(); if (f.length) parts.push(new Uint8Array(f));
-      progress(1);
-      await deliver(new Blob(parts, { type: 'audio/mpeg' }), fileName('mp3'));
+      const name = fileName('mp3'), blob = await encodeMp3(x => { if (!busy) progress(x); });
+      if (!busy) progress(1);
+      await deliver(blob, name);
     } catch (e) {
       $('info').textContent = 'MP3 encoding failed. Try the WAV download.';
-    } finally { progress(1); busy = false; btn.disabled = false; btn.textContent = 'Download MP3'; }
+    } finally { progress(1); btn.disabled = false; btn.textContent = 'Download MP3'; }
+  });
+
+  // Share: the phone's own share sheet with the MP3 attached (only where sharing files works).
+  const canShareFiles = (() => { try { return !!(navigator.canShare && navigator.canShare({ files: [new File([new Uint8Array(1)], 't.mp3', { type: 'audio/mpeg' })] })); } catch (e) { return false; } })();
+  $('share').hidden = !canShareFiles;
+  $('share').addEventListener('click', async () => {
+    if (!buffer || busy) return;
+    const btn = $('share');
+    const name = fileName('mp3'), share = blob => navigator.share({ files: [new File([blob], name, { type: 'audio/mpeg' })], title: 'Music from koorevaar.com/music' });
+    // The share sheet only opens right after a tap: share at once when the MP3 is ready.
+    if (mp3 && mp3.buf === buffer && mp3.blob) {
+      track('share');
+      try { await share(mp3.blob); } catch (e) { if (e && e.name !== 'AbortError') $('info').textContent = 'Sharing did not work here. Use Download MP3.'; }
+      return;
+    }
+    btn.disabled = true; btn.textContent = 'Preparing…';
+    try {
+      const blob = await encodeMp3(x => { if (!busy) progress(x); }); if (!busy) progress(1);
+      track('share');
+      try { await share(blob); } catch (e) {
+        if (e && e.name === 'NotAllowedError') { btn.textContent = 'Ready: tap Share'; btn.disabled = false; return; } // tap expired while encoding
+        if (e && e.name !== 'AbortError') $('info').textContent = 'Sharing did not work here. Use Download MP3.';
+      }
+    } catch (e) { $('info').textContent = 'MP3 encoding failed. Try the WAV download.'; }
+    btn.disabled = false; btn.textContent = 'Share';
   });
 
   drawControls();
