@@ -68,6 +68,7 @@ select,input[type=number]{font:16px Inter,sans-serif;min-height:44px;padding:0 1
 footer{border-top:1px solid var(--line);padding:20px 0 40px;color:var(--dim);font-size:14px}
 footer p{margin:0 0 8px;max-width:70ch}
 @media(max-width:720px){.controls{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.style-btn{flex:1 1 calc(50% - 8px);min-width:0;min-height:48px}.style-btn small{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -185,7 +186,7 @@ footer p{margin:0 0 8px;max-width:70ch}
     $('brkHint').textContent = k.mode === 'at'
       ? `Drums and bass drop out at ${fmtS(k.at)} and come back at ${fmtS(Math.min(st.length, k.at + k.bars * barD))}. The track is shifted so the break starts exactly on time.`
       : k.mode === 'none' ? 'No break: the groove keeps going.'
-      : s.flavours ? 'Auto: one break a little past the middle, for tracks of about 48 seconds or longer.' : 'Auto: no break for this style.';
+      : s.breaks ? 'Auto: one break a little past the middle, for tracks of about 48 seconds or longer.' : 'Auto: no break for this style.';
   }
   function settings() {
     const s = cur(), k = st.brk;
