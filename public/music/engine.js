@@ -237,8 +237,8 @@
     const end = adsr(g.gain, t, dur, v, 0.004, o.dec || 0.15, o.sus == null ? 0.7 : o.sus, o.rel || 0.04);
     END = end + 0.03;
     if (type === 'roll') {
-      const s = O(c, 'sine', f), sg = G(c, 0.8); chain(s, sg, g);
-      const sw = O(c, 'sawtooth', f), lp = F(c, 'lowpass', o.cut || 900, o.q || 4), wg = G(c, 0.35);
+      const s = O(c, 'sine', f), sg = G(c, o.sub || 0.8); chain(s, sg, g);
+      const sw = O(c, 'sawtooth', f), lp = F(c, 'lowpass', o.cut || 900, o.q || 4), wg = G(c, o.saw || 0.35);
       lp.frequency.setValueAtTime(o.cut || 900, t); lp.frequency.exponentialRampToValueAtTime(140, t + (o.fd || 0.12));
       chain(sw, lp, wg, g); oscs.push(s, sw);
     } else if (type === 'upright') {
@@ -568,7 +568,7 @@
 
   /* ---------- styles ---------- */
   const FLAVOURS = {
-    1: { progs: [[[0, 'm9'], [8, 'maj7'], [3, 'maj9'], [10, 'add9']], [[0, 'm7'], [5, 'm9'], [8, 'maj7'], [7, 'm7']], [[0, 'm9'], [0, 'm9'], [10, 'add9'], [8, 'maj7']], [[0, 'm7'], [3, 'maj7'], [10, 'sus2'], [5, 'm7']]], padModes: ['sustain', 'pulse', 'sustain', 'swell'], padSounds: ['saw', 'warm', 'strings', 'glass', 'hollow', 'choir'], bpc: 4, swing: 0.03, hum: 0.001, drift: 0, sat: 0, lp: 17000, duck: 0.55, verbTime: 3.2, verbWet: 0.3, delayWet: 0.22, delayFb: 0.4, padDet: 10, padCut: [250, 2600], padV: 0.045 },
+    1: { progs: [[[0, 'm9'], [8, 'maj7'], [3, 'maj9'], [10, 'add9']], [[0, 'm7'], [5, 'm9'], [8, 'maj7'], [7, 'm7']], [[0, 'm9'], [0, 'm9'], [10, 'add9'], [8, 'maj7']], [[0, 'm7'], [3, 'maj7'], [10, 'sus2'], [5, 'm7']]], padModes: ['sustain', 'pulse', 'sustain', 'swell'], padSounds: ['saw', 'warm', 'strings', 'glass', 'hollow', 'choir'], bpc: 4, swing: 0.03, hum: 0.001, drift: 0, sat: 0.4, lp: 17000, duck: 0.55, verbTime: 3.2, verbWet: 0.3, delayWet: 0.22, delayFb: 0.4, padDet: 10, padCut: [450, 3800], padV: 0.045 },
     2: { progs: [[[0, 'm9'], [8, 'maj9'], [5, 'm7'], [7, 'm7']], [[0, 'm9'], [3, 'maj7'], [8, 'maj9'], [10, 'dom7']], [[8, 'maj9'], [10, 'add9'], [0, 'm7'], [0, 'm9']], [[0, 'm7'], [7, 'm7'], [8, 'maj7'], [5, 'm9']]], padModes: ['sustain', 'stab', 'sustain', 'swell'], padSounds: ['saw', 'choir', 'strings', 'hollow', 'glass', 'warm'], bpc: 2, swing: 0.06, hum: 0.003, drift: 4, sat: 1.6, lp: 11000, duck: 0.4, verbTime: 3.6, verbWet: 0.36, delayWet: 0.3, delayFb: 0.5, padDet: 20, padCut: [1300, 2200], padV: 0.04 },
     3: { progs: [[[0, 'm7'], [0, 'sus2'], [10, 'add9'], [5, 'm7']], [[0, 'm7'], [0, 'm7'], [3, 'sus2'], [10, 'sus2']], [[0, 'sus2'], [5, 'm7'], [0, 'sus2'], [7, 'm7']], [[0, 'm9'], [10, 'add9'], [8, 'maj7'], [10, 'add9']]], padModes: ['sustain', 'pulse', 'stab', 'sustain'], padSounds: ['warm', 'glass', 'organ', 'hollow', 'saw', 'choir'], bpc: 4, swing: 0.12, hum: 0.012, drift: 14, sat: 0.6, lp: 15000, duck: 0.3, verbTime: 4.2, verbWet: 0.4, delayWet: 0.3, delayFb: 0.45, delayWobble: true, padDet: 12, padCut: [600, 1800], padV: 0.04 }
   };
@@ -577,12 +577,14 @@
   function planBreaks(S, auto) {
     if (S.brk.mode === 'none') return [];
     if (S.brk.mode === 'at') { const out = []; for (let b = S.brk.bar; b < S.B; b += S.brk.bars + 32) out.push([b, Math.min(b + S.brk.bars, S.B)]); return out; }
-    return auto ? auto(S.B) : [];
+    return auto ? auto(S.B, S) : [];
   }
-  function houseAutoBreaks(B) {
+  function houseAutoBreaks(B, S) {
     if (B < 24) return [];
-    let s = Math.floor(B * 0.55 / 4) * 4, e = s + (B >= 40 ? 8 : 4);
-    if (e > B - 4) { e = B - 4; s = e - 4; }
+    // Style 1 of the house styles: a long breakdown, about an eighth of the track (8-32 bars).
+    const len = S && S.flavour === 1 && B >= 64 ? clamp(Math.round(B / 8 / 4) * 4, 8, 32) : B >= 40 ? 8 : 4;
+    let s = Math.floor(B * 0.55 / 4) * 4, e = s + len;
+    if (e > B - 4) { e = B - 4; s = Math.max(4, e - len); }
     return [[s, e]];
   }
   function houseSections(S) {
@@ -603,6 +605,11 @@
     const padCut = lerp(Fl.padCut[0], Fl.padCut[1], 0.35 + rC() * 0.5), padIn = pick(rC, [0, 0, sec.intro]);
     const bassMode = S.flavour === 1 ? pick(rB, ['roll', 'roll', 'off', 'gallop']) : S.flavour === 2 ? pick(rB, ['off', 'off', 'roll']) : 'poly';
     const h = r => (r() - 0.5) * 2 * Fl.hum;
+    // Style 1 on longer tracks: hi-hats fade in after a kick-and-bass intro and fade out before the end.
+    const s1 = S.flavour === 1, hatFade = s1 && B >= 32;
+    const hatIn0 = Math.round(B * 0.06), hatIn1 = Math.round(B * 0.14), hatOut0 = Math.round(B * 0.88);
+    const hatAmt = b => !hatFade ? 1 : b < hatIn0 ? 0 : b < hatIn1 ? (b - hatIn0 + 1) / (hatIn1 - hatIn0 + 1) : b >= hatOut0 ? Math.max(0.15, 1 - (b - hatOut0 + 1) / (B - hatOut0 + 1)) : 1;
+    const hatV = s1 ? 2.2 : 1, softBreak = s1 && S.brk.mode === 'auto';
 
     // per-track patterns
     const arpBank = [[0, 1, 2, 3, 4, 3, 2, 1, 0, 1, 2, 3, 4, 5, 4, 3], [0, 2, 4, 2, 1, 3, 5, 3, 0, 2, 4, 2, 1, 3, 5, 6], [0, -1, 2, 1, 3, -1, 2, 4, 0, -1, 2, 1, 3, 4, 5, -1], [4, 3, 2, 0, 4, 3, 1, 0, 5, 3, 2, 0, 5, 3, 1, 2]];
@@ -622,13 +629,14 @@
         const kicks = [0, 4, 8, 12];
         if (S.flavour === 2 && b % 4 === 3) { kicks.pop(); kicks.push(14); }
         if (S.flavour === 2 && rD() < 0.25) kicks.push(7);
-        kicks.forEach(s => { const t = T(s, rD); if (S.ok(t)) { kick(R, t, s === 7 ? 0.5 : 0.95); R.duckAt(t, Fl.duck); } });
+        kicks.forEach(s => { const t = T(s, rD); if (S.ok(t)) { kick(R, t, s === 7 ? 0.5 : 0.95, s1 ? { f1: 42, len: 0.5 } : undefined); R.duckAt(t, Fl.duck); } });
         if (b >= sec.intro) {
           if (S.flavour === 3) [4, 12].forEach(s => { const t = T(s, rD); if (S.ok(t)) rim(R, t, 0.28, { f: 1500, verb: 0.2 }); });
           else [4, 12].forEach(s => { const t = T(s); if (S.ok(t)) clap(R, t, S.flavour === 1 ? 0.3 : 0.36); });
           if (S.flavour === 2 && rD() < 0.3) { const t = T(15); if (S.ok(t)) clap(R, t, 0.12, { d: 0.1 }); }
           if (S.flavour === 3 && rD() < 0.35) { const t = T(pick(rD, [7, 11, 14]), rD); if (S.ok(t)) rim(R, t, 0.16, { f: 2100, delay: 0.3, pan: 0.4 }); }
         }
+        const ha = hatAmt(b) * hatV;
         for (let s = 0; s < 16; s++) {
           const t = T(s, rD); if (!S.ok(t)) continue;
           if (S.flavour === 3) {
@@ -637,22 +645,28 @@
             if (b >= sec.intro && s % 4 === 2) hat(R, t, 0.07, { open: true, pan: -0.2 });
           } else {
             if (S.flavour === 2 && rD() < 0.3) continue;
-            if (s % 4 === 2 && b >= sec.intro) hat(R, t, S.flavour === 1 ? 0.13 : 0.11, { open: true, d: 0.16 });
-            else hat(R, t, s % 2 ? 0.06 : 0.09, { pan: 0.15 });
+            if (ha <= 0) continue;
+            // Style 1: a quiet, wide shaker on every 16th adds the steady top end of the genre
+            if (s1) shaker(R, t + 0.004, (s % 2 ? 0.07 : 0.05) * ha, { pan: s % 4 < 2 ? -0.55 : 0.55, f: 8500, d: 0.09 });
+            if (s % 4 === 2 && b >= sec.intro) hat(R, t, (S.flavour === 1 ? 0.13 : 0.11) * ha, { open: true, d: s1 ? 0.24 : 0.16, pan: s1 ? -0.25 : 0, f: s1 ? 6500 : undefined });
+            else hat(R, t, (s % 2 ? 0.06 : 0.09) * ha, { pan: s1 ? (s % 2 ? 0.35 : 0.2) : 0.15, d: s1 ? 0.06 : undefined, f: s1 ? 6500 : undefined });
           }
         }
       }
       if (on.drums && bd && lastBD) for (let s = 0; s < 16; s++) { const t = T(s); if (S.ok(t) && (s >= 8 || s % 2 === 0)) snare(R, t, 0.08 + 0.3 * s / 16, { verb: 0.3 }); }
 
       // bass
+      if (on.bass && bd && softBreak && b >= sec.intro && b % 2 === 0) {
+        const t = T(0); if (S.ok(t)) bass(R, t, rootNote(S, ch, 28), 2 * S.barD * 0.95, 0.3, { type: 'sub', dec: 1.5, sus: 0.6, rel: 0.4 });
+      }
       if (on.bass && !bd && b >= sec.intro) {
-        const root = rootNote(S, ch, 31);
+        const root = rootNote(S, ch, s1 ? 28 : 31);
         for (let s = 0; s < 16; s++) {
           const t = T(s, rB); if (!S.ok(t)) continue;
-          const cut = S.flavour === 2 ? 1100 : 700;
-          if (bassMode === 'roll' && s % 4 !== 0) bass(R, t, root + (s === 15 && b % 2 ? 7 : 0), S.stepD * 0.85, s % 4 === 2 ? 0.42 : 0.26, { type: 'roll', cut });
-          if (bassMode === 'off' && s % 4 === 2) bass(R, t, root + (s === 14 && b % 2 ? 12 : 0), S.stepD * 1.6, 0.45, { type: 'roll', cut, q: 6 });
-          if (bassMode === 'gallop' && (s % 4 === 2 || s % 4 === 3)) bass(R, t, root + (s === 11 ? 12 : 0), S.stepD * 0.8, s % 4 === 2 ? 0.42 : 0.32, { type: 'roll', cut: 900 });
+          const cut = S.flavour === 2 ? 1100 : s1 ? 420 : 700;
+          if (bassMode === 'roll' && s % 4 !== 0) bass(R, t, root + (s === 15 && b % 2 ? 7 : 0), S.stepD * 0.85, s % 4 === 2 ? 0.42 : 0.26, { type: 'roll', cut, sub: s1 ? 1.1 : 0, saw: s1 ? 0.22 : 0 });
+          if (bassMode === 'off' && s % 4 === 2) bass(R, t, root + (s === 14 && b % 2 ? 12 : 0), S.stepD * 1.6, 0.45, { type: 'roll', cut, q: 6, sub: s1 ? 1.1 : 0, saw: s1 ? 0.22 : 0 });
+          if (bassMode === 'gallop' && (s % 4 === 2 || s % 4 === 3)) bass(R, t, root + (s === 11 ? 12 : 0), S.stepD * 0.8, s % 4 === 2 ? 0.42 : 0.32, { type: 'roll', cut: s1 ? 520 : 900, sub: s1 ? 1.1 : 0, saw: s1 ? 0.22 : 0 });
           if (bassMode === 'poly' && polyBass[s] != null && s % 4 !== 0) bass(R, t, root + polyBass[s], S.stepD * 1.2, 0.3 + rB() * 0.15, { type: 'roll', cut: 520, drift: 10 });
         }
       }
@@ -667,9 +681,9 @@
           const t = S.T(b, 0), left = Fl.bpc - ((b - padIn) % Fl.bpc), dur = Math.min(left, S.bars - b) * S.barD;
           if (S.ok(t)) {
             const swell = padMode === 'swell', p0 = clamp(b / Math.max(1, B), 0, 1), p1 = clamp((b + left) / Math.max(1, B), 0, 1);
-            pad(R, t, notes, dur, Fl.padV * boost, {
+            pad(R, t, notes, dur, Fl.padV * boost * (s1 ? 1.35 : 1), {
               cut0: (swell ? lerp(Fl.padCut[0], Fl.padCut[1], p0) : padCut) * boost, cut1: swell ? lerp(Fl.padCut[0], Fl.padCut[1], p1) * boost : 0,
-              det: Fl.padDet, sound: padSound, air: padAir, a: swell ? 0.7 : 0.18, r: 0.5, drift: Fl.drift, verb: 0.4, width: 0.7,
+              det: Fl.padDet, sound: padSound, air: padAir, a: swell ? 0.7 : 0.18, r: 0.5, drift: Fl.drift, verb: 0.4, width: s1 ? 0.95 : 0.7,
               gate: padMode === 'pulse' ? S.stepD * 2 : 0, gateT: t
             });
           }
@@ -682,8 +696,8 @@
         for (let s = 0; s < 16; s++) {
           const gi = b * 16 + s, idx = arp[gi % arp.length]; if (idx < 0) continue;
           const t = T(s, rM); if (!S.ok(t)) continue;
-          const cut = bd ? 700 + 900 * (b - br[0]) / Math.max(1, br[1] - br[0]) : 900 + 2600 * prog01;
-          pluck(R, t, all[idx % all.length], (s % 4 === 0 ? 0.13 : 0.09) * (S.flavour === 3 ? 0.7 + rM() * 0.5 : 1), { cut, d: S.flavour === 3 ? 0.35 : 0.22, drift: S.flavour === 3 ? 10 : 0, pan: ((gi % 3) - 1) * 0.3, delay: 0.35 });
+          const cut = (bd ? 700 + 900 * (b - br[0]) / Math.max(1, br[1] - br[0]) : 900 + 2600 * prog01) * (s1 ? 1.4 : 1);
+          pluck(R, t, all[idx % all.length], (s % 4 === 0 ? 0.13 : 0.09) * (S.flavour === 3 ? 0.7 + rM() * 0.5 : 1), { cut, d: S.flavour === 3 ? 0.35 : 0.22, drift: S.flavour === 3 ? 10 : 0, pan: ((gi % 3) - 1) * (s1 ? 0.5 : 0.3), delay: 0.35 });
         }
       }
       if (on.melody && S.flavour === 2 && b >= leadIn && (b - leadIn) % 8 === 0) {
@@ -1020,7 +1034,7 @@
   const STYLES = {
     progressive: {
       label: 'Progressive house', blurb: 'Rolling bass, wide pads, a long build and a drop.',
-      bpm: [116, 122, 130], key: 9, scale: 'minor', flavours: true, play: progressive, autoBreaks: houseAutoBreaks,
+      bpm: [116, 120, 130], key: 9, scale: 'minor', flavours: true, play: progressive, autoBreaks: houseAutoBreaks,
       layers: [['drums', 'Drums'], ['bass', 'Bass'], ['chords', 'Pads'], ['melody', 'Arp / lead'], ['extra', 'Risers & FX']],
       rig: (S, Fl) => ({ sat: Fl.sat, lp: Fl.lp, verbTime: Fl.verbTime, verbWet: Fl.verbWet, delayTime: S.beat * 0.75, delayWet: Fl.delayWet, delayFb: Fl.delayFb, delayWobble: Fl.delayWobble })
     },
