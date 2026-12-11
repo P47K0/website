@@ -176,7 +176,17 @@ footer p{margin:0 0 8px;max-width:70ch}
   const isOn = l => st.layers[l.id] != null ? st.layers[l.id] : l.on;
   const keyName = (k, s) => NAMES[k] + (s.scale === 'major' ? ' major' : ' minor');
 
-  let rendering = false, buffer = null, rendered = null, actx = null, src = null, startAt = 0, offset = 0, raf = 0, busy = false;
+  let rendering = false, buffer = null, rendered = null, offset = 0, raf = 0, busy = false, url = null, unlocked = false;
+  // Playback goes through an <audio> element, not Web Audio: on iPhone, Web Audio is muted by the
+  // silent switch, while media elements (like the downloaded file) still play.
+  const au = new Audio(); au.preload = 'auto';
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+  const playing = () => !au.paused && !au.ended;
+  // 0.1 s of silence, played inside the Generate click so iOS lets the element play after rendering.
+  const silentWav = () => { const n = 4410, b = new ArrayBuffer(44 + n * 2), v = new DataView(b), w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+    w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, 44100, true); v.setUint32(28, 88200, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+    return URL.createObjectURL(new Blob([b], { type: 'audio/wav' })); };
 
   /* ---------- controls ---------- */
   function drawControls() {
@@ -254,9 +264,9 @@ footer p{margin:0 0 8px;max-width:70ch}
   const track = f => { try { navigator.sendBeacon && navigator.sendBeacon('/api/music-usage', new URLSearchParams({ f })); } catch (e) {} };
   $('gen').addEventListener('click', async () => {
     if (!busy) track('generate');
-    // Create/resume the audio output inside the click: iOS Safari only allows it during a user gesture.
-    try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch (e) {}
     if (busy) return;
+    // Unlock the audio element inside the click: iOS only allows play() during a user gesture.
+    if (!unlocked) { unlocked = true; try { au.src = silentWav(); const p = au.play(); if (p) p.then(() => au.pause()).catch(() => {}); } catch (e) {} }
     busy = true; stop(); $('gen').disabled = true; $('gen').textContent = 'Generating…';
     $('waveMsg').textContent = 'Composing and rendering…'; $('waveMsg').hidden = false;
     // Clear the old waveform so the message is readable.
@@ -268,6 +278,8 @@ footer p{margin:0 0 8px;max-width:70ch}
       await new Promise(r => setTimeout(r, 30));
       try { buffer = await E.render(opts, progress); } finally { rendering = false; }
       rendered = opts; offset = 0;
+      if (url) URL.revokeObjectURL(url);
+      url = URL.createObjectURL(new Blob([E.toWav(buffer)], { type: 'audio/wav' })); au.src = url;
       $('waveMsg').hidden = true; showInfo();
       ['play', 'mp3', 'wav', 'share'].forEach(id => $(id).disabled = false); $('share').textContent = 'Share';
       drawWave(0);
@@ -283,29 +295,27 @@ footer p{margin:0 0 8px;max-width:70ch}
 
   /* ---------- playback ---------- */
   function play() {
-    if (!buffer) return;
-    try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
-    if (actx.state === 'suspended') actx.resume();
+    if (!buffer || !url) return;
     stop(true);
-    src = actx.createBufferSource(); src.buffer = buffer; src.connect(actx.destination);
-    src.onended = () => { if (src && actx.currentTime - startAt + offset >= buffer.duration - 0.05) { offset = 0; stop(); drawWave(0); } };
-    startAt = actx.currentTime; src.start(0, offset);
+    try { au.currentTime = offset; } catch (e) {}
+    const p = au.play(); if (p) p.catch(() => { cancelAnimationFrame(raf); $('play').textContent = 'Play'; });
     $('play').textContent = 'Stop';
     const tick = () => { drawWave(pos()); raf = requestAnimationFrame(tick); };
     raf = requestAnimationFrame(tick);
   }
-  function pos() { return src && actx ? Math.min(buffer.duration, offset + actx.currentTime - startAt) : offset; }
+  function pos() { return playing() ? Math.min(buffer.duration, au.currentTime) : offset; }
+  au.addEventListener('ended', () => { offset = 0; stop(true); drawWave(0); });
   function stop(keep) {
-    if (src) { if (keep !== true) offset = pos(); src.onended = null; try { src.stop(); } catch (e) {} src = null; }
+    if (playing()) { if (keep !== true) offset = au.currentTime; au.pause(); }
     cancelAnimationFrame(raf);
     $('play').textContent = 'Play';
   }
-  $('play').addEventListener('click', () => { if (src) { stop(); drawWave(offset); } else play(); });
+  $('play').addEventListener('click', () => { if (playing()) { stop(); drawWave(offset); } else play(); });
   document.addEventListener('keydown', e => {
     if (e.code !== 'Space' || /INPUT|SELECT|BUTTON|TEXTAREA/.test(e.target.tagName) || !buffer) return;
-    e.preventDefault(); if (src) { stop(); drawWave(offset); } else play();
+    e.preventDefault(); if (playing()) { stop(); drawWave(offset); } else play();
   });
-  function seek(frac) { if (!buffer) return; const was = !!src; stop(); offset = Math.max(0, Math.min(0.999, frac)) * buffer.duration; drawWave(offset); if (was) play(); }
+  function seek(frac) { if (!buffer) return; const was = playing(); stop(); offset = Math.max(0, Math.min(0.999, frac)) * buffer.duration; drawWave(offset); if (was) play(); }
   $('wave').addEventListener('click', e => { const r = $('wave').getBoundingClientRect(); seek((e.clientX - r.left) / r.width); });
   $('wave').addEventListener('keydown', e => { if (!buffer) return; if (e.key === 'ArrowRight') seek(pos() / buffer.duration + 0.05); if (e.key === 'ArrowLeft') seek(pos() / buffer.duration - 0.05); });
 
