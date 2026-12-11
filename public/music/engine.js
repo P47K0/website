@@ -431,12 +431,23 @@
     3: { progs: [[[0, 'm7'], [0, 'sus2'], [10, 'add9'], [5, 'm7']], [[0, 'm7'], [0, 'm7'], [3, 'sus2'], [10, 'sus2']], [[0, 'sus2'], [5, 'm7'], [0, 'sus2'], [7, 'm7']], [[0, 'm9'], [10, 'add9'], [8, 'maj7'], [10, 'add9']]], padModes: ['sustain', 'pulse', 'stab', 'sustain'], bpc: 4, swing: 0.12, hum: 0.012, drift: 14, sat: 0.6, lp: 15000, duck: 0.3, verbTime: 4.2, verbWet: 0.4, delayWet: 0.3, delayFb: 0.45, delayWobble: true, padDet: 12, padCut: [600, 1800], padV: 0.04 }
   };
 
+  // Breaks are [startBar, endBar) pairs. "at": the first one starts at the chosen bar, then one every 32 bars.
+  function planBreaks(S, auto) {
+    if (S.brk.mode === 'none') return [];
+    if (S.brk.mode === 'at') { const out = []; for (let b = S.brk.bar; b < S.B - 1; b += S.brk.bars + 32) out.push([b, Math.min(b + S.brk.bars, S.B)]); return out; }
+    return auto ? auto(S.B) : [];
+  }
+  function houseAutoBreaks(B) {
+    if (B < 24) return [];
+    let s = Math.floor(B * 0.55 / 4) * 4, e = s + (B >= 40 ? 8 : 4);
+    if (e > B - 4) { e = B - 4; s = e - 4; }
+    return [[s, e]];
+  }
   function houseSections(S) {
-    const B = Math.max(1, Math.floor(S.L / S.barD));
-    const intro = B >= 24 ? 4 : B >= 12 ? 2 : 0;
-    let bdS = -1, bdE = -1;
-    if (B >= 24) { bdS = Math.floor(B * 0.55 / 4) * 4; bdE = bdS + (B >= 40 ? 8 : 4); if (bdE > B - 4) { bdE = B - 4; bdS = bdE - 4; } }
-    return { B, intro, bdS, bdE, inBD: b => b >= bdS && b < bdE };
+    const B = S.B;
+    let intro = B >= 24 ? 4 : B >= 12 ? 2 : 0;
+    if (S.breaks.length) intro = Math.min(intro, S.breaks[0][0]);
+    return { B, intro };
   }
 
   function progressive(R, S) {
@@ -460,7 +471,7 @@
     const arpIn = Math.max(sec.intro, Math.floor(B * 0.2)), leadIn = Math.max(sec.intro, Math.floor(B * 0.3 / 2) * 2);
 
     return function (b) {
-      const bd = sec.inBD(b), ch = chordAt(b), prog01 = clamp(b / Math.max(1, B), 0, 1), lastBD = b === sec.bdE - 1;
+      const br = S.inBreak(b), bd = !!br, ch = chordAt(b), prog01 = clamp(b / Math.max(1, B), 0, 1), lastBD = bd && b === br[1] - 1;
       const T = (s, r) => S.T(b, s) + (r ? h(r) : 0);
 
       // drums
@@ -528,7 +539,7 @@
         for (let s = 0; s < 16; s++) {
           const gi = b * 16 + s, idx = arp[gi % arp.length]; if (idx < 0) continue;
           const t = T(s, rM); if (!S.ok(t)) continue;
-          const cut = bd ? 700 + 900 * (b - sec.bdS) / 8 : 900 + 2600 * prog01;
+          const cut = bd ? 700 + 900 * (b - br[0]) / Math.max(1, br[1] - br[0]) : 900 + 2600 * prog01;
           pluck(R, t, all[idx % all.length], (s % 4 === 0 ? 0.13 : 0.09) * (S.flavour === 3 ? 0.7 + rM() * 0.5 : 1), { cut, d: S.flavour === 3 ? 0.35 : 0.22, drift: S.flavour === 3 ? 10 : 0, pan: ((gi % 3) - 1) * 0.3, delay: 0.35 });
         }
       }
@@ -540,8 +551,9 @@
 
       // fx
       if (on.extra) {
-        if ((b === sec.intro && b > 0) || (b === sec.bdE && sec.bdE > 0)) { const t = S.T(b, 0); if (S.ok(t)) crash(R, t, 0.18); }
-        if (b === sec.bdE - 2) { const t = S.T(b, 0); if (S.ok(t)) riser(R, t, 2 * S.barD, 0.25); }
+        if ((b === sec.intro && b > 0) || S.breaks.some(x => x[1] === b)) { const t = S.T(b, 0); if (S.ok(t)) crash(R, t, 0.18); }
+        const rb = S.breaks.find(x => b === Math.max(x[0], x[1] - 2));
+        if (rb) { const t = S.T(b, 0); if (S.ok(t)) riser(R, t, (rb[1] - b) * S.barD, 0.25); }
         if (S.flavour === 3 && b % 16 === 12 && rX() < 0.6) { const t = S.T(b, 0); if (S.ok(t)) swell(R, t, 4 * S.barD, 0.12 + rX() * 0.06, { f1: 2000 + rX() * 3000 }); }
         if (S.flavour === 2 && b % 16 === 8 && rX() < 0.5) { const t = S.T(b, 0); if (S.ok(t)) swell(R, t, 2 * S.barD, 0.08, { f0: 800, f1: 5000 }); }
       }
@@ -557,7 +569,7 @@
       [[4, 'm7'], [9, 'dom7'], [2, 'm7'], [7, 'dom7']]
     ]);
     const chordAt = b => prog[b % prog.length];
-    const B = Math.max(1, Math.floor(S.L / S.barD));
+    const B = S.B;
     const h = (r, a) => (r() - 0.5) * 2 * (a || 0.005);
     const compA = [0, 3, 6, 10, 12], compB = [2, 6, 10, 13];
     const melIn = B >= 12 ? 4 : B >= 6 ? 2 : 0, drumIn = B >= 8 ? 2 : 0;
@@ -577,7 +589,7 @@
         });
       }
       // thumb bass: root, fifth, fifth, pickup
-      if (on.bass) {
+      if (on.bass && !S.inBreak(b)) {
         const root = rootNote(S, ch, 40);
         [[0, 0, 0.32], [6, 7, 0.22], [8, 7, 0.28], [14, 0, 0.2]].forEach(([s, iv, v]) => {
           const t = T(s, rC, 0.004); if (!S.ok(t)) return;
@@ -585,7 +597,7 @@
         });
       }
       // brushes / shaker, cross-stick clave, soft kick
-      if (on.drums && b >= drumIn) {
+      if (on.drums && b >= drumIn && !S.inBreak(b)) {
         for (let s = 0; s < 16; s++) { const t = T(s, rD, 0.004); if (S.ok(t)) shaker(R, t, s % 4 === 0 ? 0.07 : s % 2 ? 0.035 : 0.05, { f: 5200, d: 0.07, pan: 0.3 }); }
         (b % 2 ? [4, 10] : [0, 6, 12]).forEach(s => { const t = T(s, rD); if (S.ok(t)) rim(R, t, 0.2, { f: 1650, pan: -0.25 }); });
         [0, 8].forEach(s => { const t = T(s, rD); if (S.ok(t)) kick(R, t, 0.4, { f0: 110, f1: 55, len: 0.3, clickV: 0.05 }); });
@@ -608,12 +620,12 @@
   const STYLES = {
     progressive: {
       label: 'Progressive house', blurb: 'Rolling bass, wide pads, a long build and a drop.',
-      bpm: [116, 122, 130], key: 9, scale: 'minor', flavours: true, play: progressive,
+      bpm: [116, 122, 130], key: 9, scale: 'minor', flavours: true, play: progressive, autoBreaks: houseAutoBreaks,
       layers: [['drums', 'Drums'], ['bass', 'Bass'], ['chords', 'Pads'], ['melody', 'Arp / lead'], ['extra', 'Risers & FX']],
       rig: (S, Fl) => ({ sat: Fl.sat, lp: Fl.lp, verbTime: Fl.verbTime, verbWet: Fl.verbWet, delayTime: S.beat * 0.75, delayWet: Fl.delayWet, delayFb: Fl.delayFb, delayWobble: Fl.delayWobble })
     },
     bossa: {
-      label: 'Bossa nova', blurb: 'Nylon guitar, soft brushes and a flute line.',
+      label: 'Bossa nova', blurb: 'Nylon guitar, soft brushes and a flute line.', tempo: false,
       bpm: [100, 128, 150], key: 2, scale: 'major', flavours: false, play: bossa, swing: 0,
       layers: [['drums', 'Percussion'], ['bass', 'Thumb bass'], ['chords', 'Guitar'], ['melody', 'Flute'], ['extra', 'Soft strings']],
       rig: S => ({ verbTime: 1.8, verbWet: 0.22, delayTime: S.beat * 0.75, delayWet: 0.12, delayFb: 0.25, lp: 16000 })
@@ -632,12 +644,19 @@
     const beat = 60 / bpm, stepD = beat / 4, barD = beat * 4;
     const swing = st.swing != null ? st.swing : (Fl.swing || 0);
     const layers = Object.assign({ drums: true, bass: true, chords: true, melody: true, extra: true }, opts.layers || {});
+    // A break at a set time: shift the whole track so a bar starts exactly then
+    // (the track may begin partway into its first bar).
+    const bi = opts.break || {}, brk = { mode: bi.mode === 'none' || bi.mode === 'at' ? bi.mode : 'auto', bars: [2, 4, 8].includes(+bi.bars) ? +bi.bars : 4 };
+    let t0 = 0.02;
+    if (brk.mode === 'at') { const at = clamp(+bi.at || 0, 0.5, L - 1); brk.bar = Math.ceil((at - 0.02) / barD); t0 = at - brk.bar * barD; }
     const S = {
-      key: ((+opts.key || 0) % 12 + 12) % 12, bpm, L, beat, stepD, barD, bars: Math.ceil(L / barD) + 1,
-      seed: (+opts.seed || 1) >>> 0, on: layers, fl: Fl, flavour,
-      T: (b, s) => 0.02 + b * barD + s * stepD + (s % 2 ? swing * stepD : 0),
+      key: ((+opts.key || 0) % 12 + 12) % 12, bpm, L, beat, stepD, barD, bars: Math.ceil((L - t0) / barD) + 1, B: Math.max(1, Math.floor((L - t0) / barD)),
+      seed: (+opts.seed || 1) >>> 0, on: layers, fl: Fl, flavour, brk,
+      T: (b, s) => t0 + b * barD + s * stepD + (s % 2 ? swing * stepD : 0),
       ok: t => t >= 0 && t < L - 0.05
     };
+    S.breaks = planBreaks(S, st.autoBreaks);
+    S.inBreak = b => S.breaks.find(x => b >= x[0] && b < x[1]) || null;
     const R = rig(c, st.rig(S, Fl));
     R.duckAt = (t, depth) => { const p = R.duck.gain; p.setValueAtTime(1 - depth, t); p.setTargetAtTime(1, t + 0.01, beat * 0.12); };
 
@@ -670,6 +689,7 @@
       for (let ch = 0; ch < buf.numberOfChannels; ch++) { const d = buf.getChannelData(ch); for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > peak) peak = a; } }
       if (peak > 0) { const k = Math.min(8, 0.891 / peak); for (let ch = 0; ch < buf.numberOfChannels; ch++) { const d = buf.getChannelData(ch); for (let i = 0; i < d.length; i++) d[i] *= k; } }
       if (onProgress) onProgress(1);
+      buf.breaks = S.breaks.map(x => [S.T(x[0], 0), Math.min(L, S.T(x[1], 0))]); // seconds, for the player
       return buf;
     });
   }
@@ -690,7 +710,7 @@
 
   const api = {
     KEYS, FLAVOUR_LABELS, render, toWav,
-    styles: Object.keys(STYLES).map(id => ({ id, label: STYLES[id].label, blurb: STYLES[id].blurb, bpm: STYLES[id].bpm.slice(), key: STYLES[id].key, scale: STYLES[id].scale, flavours: STYLES[id].flavours, layers: STYLES[id].layers.map(l => ({ id: l[0], label: l[1] })) }))
+    styles: Object.keys(STYLES).map(id => ({ id, label: STYLES[id].label, blurb: STYLES[id].blurb, bpm: STYLES[id].bpm.slice(), key: STYLES[id].key, scale: STYLES[id].scale, flavours: STYLES[id].flavours, tempo: STYLES[id].tempo !== false, layers: STYLES[id].layers.map(l => ({ id: l[0], label: l[1] })) }))
   };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.MusicEngine = api;

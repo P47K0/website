@@ -61,7 +61,9 @@ select,input[type=number]{font:16px Inter,sans-serif;min-height:44px;padding:0 1
 .seed{display:flex;gap:8px}
 .seed input{flex:1}
 .hint{color:var(--faint);font-size:13px;margin:8px 0 0}
-#flavourCard[hidden],.wave .msg[hidden],button[hidden]{display:none}
+.row input[type=number]{padding:0 6px;text-align:right}
+.brk-hint{color:var(--dim)}
+#flavourCard[hidden],.row[hidden],#brkAt[hidden],.wave .msg[hidden],button[hidden]{display:none}
 
 footer{border-top:1px solid var(--line);padding:20px 0 40px;color:var(--dim);font-size:14px}
 footer p{margin:0 0 8px;max-width:70ch}
@@ -103,7 +105,7 @@ footer p{margin:0 0 8px;max-width:70ch}
     </div>
     <div class="card">
       <h2>Tempo, key and length</h2>
-      <div class="row"><label for="bpm">Tempo</label><input type="range" id="bpm"><output id="bpmOut"></output></div>
+      <div class="row" id="bpmRow"><label for="bpm">Tempo</label><input type="range" id="bpm"><output id="bpmOut"></output></div>
       <div class="row"><label for="len">Length</label><input type="range" id="len" min="10" max="300" step="5"><output id="lenOut"></output></div>
       <div class="row"><label for="key">Key</label><select id="key"></select><span></span></div>
     </div>
@@ -113,6 +115,19 @@ footer p{margin:0 0 8px;max-width:70ch}
       <h2 style="margin-top:16px">Variation</h2>
       <div class="seed"><input type="number" id="seed" min="1" max="99999" aria-label="Variation number"><button type="button" id="dice">New variation</button></div>
       <p class="hint">The same settings and variation number always give the same track.</p>
+    </div>
+    <div class="card full">
+      <h2>Break</h2>
+      <div class="chips" id="brkMode">
+        <button type="button" data-brk="auto">Auto</button>
+        <button type="button" data-brk="none">No break</button>
+        <button type="button" data-brk="at">At a set time</button>
+      </div>
+      <div id="brkAt" hidden>
+        <div class="row"><label for="brkTime">Starts at</label><input type="range" id="brkTime" min="0.5" step="0.1"><input type="number" id="brkNum" min="0.5" step="0.1" aria-label="Break start in seconds"></div>
+        <div class="row"><label for="brkBars">Length</label><select id="brkBars"><option value="2">2 bars</option><option value="4">4 bars</option><option value="8">8 bars</option></select><span></span></div>
+      </div>
+      <p class="hint brk-hint" id="brkHint"></p>
     </div>
   </section>
 
@@ -133,11 +148,12 @@ footer p{margin:0 0 8px;max-width:70ch}
   const fmt = s => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
 
   // settings, remembered per viewer
-  let st = { style: E.styles[0].id, flavour: 1, bpm: {}, key: {}, length: 60, seed: 1, layers: {} };
-  try { const saved = JSON.parse(localStorage.getItem('music-gen') || 'null'); if (saved && E.styles.some(s => s.id === saved.style)) st = Object.assign(st, saved); } catch (e) {}
+  let st = { style: E.styles[0].id, flavour: 1, bpm: {}, key: {}, length: 60, seed: 1, layers: {}, brk: { mode: 'auto', at: 20, bars: 4 } };
+  try { const saved = JSON.parse(localStorage.getItem('music-gen') || 'null'); if (saved && E.styles.some(s => s.id === saved.style)) { st = Object.assign(st, saved); st.brk = Object.assign({ mode: 'auto', at: 20, bars: 4 }, saved.brk); } } catch (e) {}
   const save = () => { try { localStorage.setItem('music-gen', JSON.stringify(st)); } catch (e) {} };
   const cur = () => E.styles.find(s => s.id === st.style);
-  const bpmOf = s => st.bpm[s.id] || s.bpm[1];
+  const bpmOf = s => (s.tempo && st.bpm[s.id]) || s.bpm[1];
+  const fmtS = x => Math.floor(x / 60) + ':' + (x % 60).toFixed(1).padStart(4, '0');
   const keyOf = s => st.key[s.id] != null ? st.key[s.id] : s.key;
   const keyName = (k, s) => NAMES[k] + (s.scale === 'major' ? ' major' : ' minor');
 
@@ -150,16 +166,30 @@ footer p{margin:0 0 8px;max-width:70ch}
     $('flavourCard').hidden = !s.flavours;
     $('flavours').innerHTML = [1, 2, 3].map(f => `<button type="button" data-flavour="${f}" aria-pressed="${st.flavour === f}">${FLAV[f]}</button>`).join('');
     $('layers').innerHTML = s.layers.map(l => `<button type="button" data-layer="${l.id}" aria-pressed="${st.layers[l.id] !== false}">${l.label}</button>`).join('');
+    $('bpmRow').hidden = !s.tempo;
     const b = $('bpm'); b.min = s.bpm[0]; b.max = s.bpm[2]; b.value = bpmOf(s); $('bpmOut').textContent = b.value + ' BPM';
     $('len').value = st.length; $('lenOut').textContent = fmt(st.length);
     $('key').innerHTML = NAMES.map((n, i) => `<option value="${i}">${keyName(i, s)}</option>`).join('');
     $('key').value = keyOf(s);
     $('seed').value = st.seed;
+    drawBreak();
     markStale();
   }
+  function drawBreak() {
+    const s = cur(), k = st.brk, barD = 240 / bpmOf(s), max = Math.max(1, st.length - 1);
+    k.at = Math.min(Math.max(0.5, k.at), max);
+    document.querySelectorAll('#brkMode [data-brk]').forEach(b => b.setAttribute('aria-pressed', b.dataset.brk === k.mode));
+    $('brkAt').hidden = k.mode !== 'at';
+    $('brkTime').max = max; $('brkNum').max = max; $('brkTime').value = k.at; $('brkNum').value = k.at; $('brkBars').value = k.bars;
+    $('brkHint').textContent = k.mode === 'at'
+      ? `Drums and bass drop out at ${fmtS(k.at)} and come back at ${fmtS(Math.min(st.length, k.at + k.bars * barD))}. The track is shifted so the break starts exactly on time.`
+      : k.mode === 'none' ? 'No break: the groove keeps going.'
+      : s.flavours ? 'Auto: one break a little past the middle, for tracks of about 48 seconds or longer.' : 'Auto: no break for this style.';
+  }
   function settings() {
-    const s = cur();
-    return { style: s.id, flavour: s.flavours ? st.flavour : 0, bpm: bpmOf(s), key: keyOf(s), length: st.length, seed: st.seed, layers: Object.assign({}, st.layers) };
+    const s = cur(), k = st.brk;
+    return { style: s.id, flavour: s.flavours ? st.flavour : 0, bpm: bpmOf(s), key: keyOf(s), length: st.length, seed: st.seed, layers: Object.assign({}, st.layers),
+      break: k.mode === 'at' ? { mode: 'at', at: k.at, bars: k.bars } : { mode: k.mode } };
   }
   function markStale() {
     if (!rendered) return;
@@ -179,10 +209,15 @@ footer p{margin:0 0 8px;max-width:70ch}
     if (cur().layers.every(l => st.layers[l.id] === false)) { st.layers[id] = true; b.setAttribute('aria-pressed', true); }
     changed();
   });
-  $('bpm').addEventListener('input', e => { st.bpm[st.style] = +e.target.value; $('bpmOut').textContent = e.target.value + ' BPM'; changed(); });
-  $('len').addEventListener('input', e => { st.length = +e.target.value; $('lenOut').textContent = fmt(st.length); changed(); });
+  $('bpm').addEventListener('input', e => { st.bpm[st.style] = +e.target.value; $('bpmOut').textContent = e.target.value + ' BPM'; drawBreak(); changed(); });
+  $('len').addEventListener('input', e => { st.length = +e.target.value; $('lenOut').textContent = fmt(st.length); drawBreak(); changed(); });
   $('key').addEventListener('change', e => { st.key[st.style] = +e.target.value; changed(); });
   $('seed').addEventListener('change', e => { st.seed = Math.max(1, Math.min(99999, Math.round(+e.target.value) || 1)); e.target.value = st.seed; changed(); });
+  $('brkMode').addEventListener('click', e => { const b = e.target.closest('[data-brk]'); if (!b) return; st.brk.mode = b.dataset.brk; drawBreak(); changed(); });
+  const setAt = v => { st.brk.at = Math.round(Math.min(Math.max(0.5, +v || 0.5), Math.max(1, st.length - 1)) * 10) / 10; drawBreak(); changed(); };
+  $('brkTime').addEventListener('input', e => setAt(e.target.value));
+  $('brkNum').addEventListener('change', e => setAt(e.target.value));
+  $('brkBars').addEventListener('change', e => { st.brk.bars = +e.target.value; drawBreak(); changed(); });
   $('dice').addEventListener('click', () => { st.seed = 1 + Math.floor(Math.random() * 99999); $('seed').value = st.seed; changed(); });
 
   /* ---------- generate ---------- */
@@ -190,7 +225,7 @@ footer p{margin:0 0 8px;max-width:70ch}
   function showInfo() {
     const r = rendered, s = E.styles.find(x => x.id === r.style);
     $('info').classList.remove('stale');
-    $('info').innerHTML = `<b>${s.label}${r.flavour ? ' · ' + FLAV[r.flavour] : ''}</b> · ${r.bpm} BPM · ${keyName(r.key, s)} · ${fmt(r.length)} · variation ${r.seed}`;
+    $('info').innerHTML = `<b>${s.label}${r.flavour ? ' · ' + FLAV[r.flavour] : ''}</b> · ${r.bpm} BPM · ${keyName(r.key, s)} · ${fmt(r.length)} · variation ${r.seed}${r.break.mode === 'at' ? ' · break at ' + fmtS(r.break.at) : ''}`;
   }
   $('gen').addEventListener('click', async () => {
     if (busy) return;
@@ -258,6 +293,12 @@ footer p{margin:0 0 8px;max-width:70ch}
       const L = buffer.getChannelData(0), R = buffer.getChannelData(1), n = Math.floor(L.length / bars);
       for (let i = 0; i < bars; i++) { let m = 0; for (let j = i * n; j < (i + 1) * n; j += 8) { const v = Math.max(Math.abs(L[j]), Math.abs(R[j])); if (v > m) m = v; } peaks[i] = m; }
     }
+    (buffer.breaks || []).forEach(([a, z]) => {
+      const x0 = Math.max(0, a) / buffer.duration * w, x1 = z / buffer.duration * w;
+      g.fillStyle = 'rgba(255,179,71,.12)'; g.fillRect(x0, 0, x1 - x0, h);
+      g.fillStyle = 'rgba(255,179,71,.8)'; g.fillRect(x0, 0, 1, h);
+      g.font = '12px Inter, sans-serif'; g.fillText('break ' + fmtS(Math.max(0, a)), Math.min(x0 + 5, w - 80), 15);
+    });
     const played = t / buffer.duration * bars;
     for (let i = 0; i < bars; i++) { const a = Math.max(2, peaks[i] * h * 0.9); g.fillStyle = i < played ? '#7FCBFF' : 'rgba(58,160,255,.45)'; g.fillRect(i * 4, (h - a) / 2, 2.4, a); }
     g.fillStyle = '#FFB347'; g.fillRect(Math.min(w - 2, t / buffer.duration * w), 0, 2, h);
