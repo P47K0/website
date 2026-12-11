@@ -1049,7 +1049,7 @@
       rig: S => ({ sat: 0.9, lp: 4200, verbTime: 1.6, verbWet: 0.2, delayTime: S.beat * 0.75, delayWet: 0.1, delayFb: 0.3 })
     },
     pop: {
-      label: 'Pop', blurb: 'Bright piano chords, a steady beat and a catchy lead.',
+      label: 'Synth-pop', blurb: 'Bright piano and synths, a steady beat and a catchy lead.',
       bpm: [96, 110, 124], key: 0, scale: 'major', flavours: false, play: pop, swing: 0, autoBreaks: houseAutoBreaks,
       layers: [['drums', 'Drums'], ['bass', 'Bass'], ['chords', 'Piano'], ['melody', 'Lead'], ['extra', 'Pad']],
       rig: S => ({ verbTime: 2, verbWet: 0.22, delayTime: S.beat * 0.5, delayWet: 0.12, delayFb: 0.3, lp: 17000 })
