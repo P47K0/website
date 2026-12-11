@@ -394,6 +394,38 @@
     out(R, g, R.music, { pan: o.pan == null ? 0.12 : o.pan, verb: o.verb == null ? 0.3 : o.verb });
   }
 
+  // Electric piano (Rhodes-like): a 1:1 FM pair whose brightness fades after the hit,
+  // plus a short metallic tine; the damper ends the note.
+  function epiano(R, t, m, dur, v, o) {
+    o = o || {};
+    const c = R.ctx, f = mtof(m), end = t + Math.min(dur, 4), g = G(c, 0);
+    END = end + 0.4;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 0.003);
+    g.gain.setTargetAtTime(0, t + 0.003, 1.3); g.gain.setTargetAtTime(0, end, 0.07);
+    const car = O(c, 'sine', f), mod = O(c, 'sine', f), mg = G(c, 0);
+    mg.gain.setValueAtTime(f * (1.2 + v * 12), t); mg.gain.setTargetAtTime(f * 0.3, t, 0.22);
+    chain(mod, mg, car.frequency); car.connect(g);
+    const tine = O(c, 'sine', f * 4.02), tg = G(c, 0);
+    perc(tg.gain, t, 0.12, 0.001, 0.25);
+    chain(tine, tg, g);
+    if (o.drift) drift(R, car, t, end, o.drift);
+    out(R, g, R.music, { pan: o.pan || 0, verb: o.verb == null ? 0.25 : o.verb, delay: o.delay || 0 });
+    [car, mod, tine].forEach(x => { x.start(t); x.stop(end + 0.45); });
+  }
+  // Vibraphone: a pure bar tone with a quick high partial and a slow tremolo.
+  function vibe(R, t, m, dur, v, o) {
+    o = o || {};
+    const c = R.ctx, f = mtof(m), end = t + Math.min(Math.max(dur, 0.6), 3), g = G(c, 0), trem = G(c, 0.75);
+    END = end + 0.4;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 0.002);
+    g.gain.setTargetAtTime(0, t + 0.002, 0.9); g.gain.setTargetAtTime(0, end, 0.1);
+    const a = O(c, 'sine', f), b = O(c, 'sine', f * 4), bg = G(c, 0), lfo = O(c, 'sine', 5.5), lg = G(c, 0.25);
+    perc(bg.gain, t, 0.25, 0.001, 0.15);
+    a.connect(g); chain(b, bg, g); chain(lfo, lg, trem.gain); g.connect(trem);
+    out(R, trem, R.music, { pan: o.pan == null ? 0.25 : o.pan, verb: 0.35, delay: o.delay == null ? 0.25 : o.delay });
+    [a, b, lfo].forEach(x => { x.start(t); x.stop(end + 0.45); });
+  }
+
   /* ---------- effects ---------- */
   function riser(R, t, dur, v, o) {
     o = o || {};
@@ -668,6 +700,74 @@
     }
   }
 
+  const LOUNGE_PROGS = [
+    [[0, 'm9'], [5, 'dom9']],
+    [[0, 'm9'], [3, 'maj9'], [5, 'm9'], [7, 'm7']],
+    [[0, 'm9'], [10, 'maj9'], [8, 'maj7'], [7, 'm7']],
+    [[5, 'm9'], [0, 'm9'], [3, 'maj9'], [10, 'add9']]
+  ];
+  // Rhodes stab rhythms: [step, length in steps]
+  const STABS = [[[0, 3], [6, 2], [10, 3]], [[2, 2], [7, 3], [12, 2]], [[3, 2], [6, 2], [11, 4]], [[0, 2], [3, 2], [8, 3], [14, 2]]];
+
+  function lounge(R, S) {
+    const Fl = S.fl, sec = houseSections(S), B = sec.B, on = S.on;
+    const rD = rnd(S.seed, 'drums'), rB = rnd(S.seed, 'bass'), rC = rnd(S.seed, 'chords'), rM = rnd(S.seed, 'melody'), rX = rnd(S.seed, 'fx');
+    const prog = pick(rC, LOUNGE_PROGS), bpc = 2, chordAt = b => prog[Math.floor(b / bpc) % prog.length];
+    const stabA = pick(rC, STABS), stabB = pick(rC, STABS), lo = pick(rC, [55, 57, 60]);
+    const h = r => (r() - 0.5) * 2 * Fl.hum;
+    const bassPat = [];
+    for (let s = 0; s < 16; s++) {
+      const p = s === 0 ? 0.5 : s % 4 === 2 ? 0.55 : s % 2 ? 0.22 : 0.12;
+      if (rB() < p) { bassPat.push([s, pick(rB, [0, 0, 0, 12, 7, 10]), pick(rB, [1, 2, 2, 3])]); }
+    }
+    if (!bassPat.length) bassPat.push([2, 0, 2]);
+    const congaPat = []; for (let s = 0; s < 16; s++) congaPat.push(rD() < (s % 2 ? 0.2 : 0.32) ? pick(rD, [200, 260, 340]) : 0);
+    const mel = melody8(rM, 0.45), melIn = Math.max(sec.intro, Math.floor(B * 0.35 / 2) * 2);
+
+    return function (b) {
+      const br = S.inBreak(b), bd = !!br, ch = chordAt(b), T = (s, r) => S.T(b, s) + (r ? h(r) : 0);
+      if (on.drums && !bd) {
+        [0, 4, 8, 12].forEach(s => { const t = T(s); if (S.ok(t)) { kick(R, t, 0.8, { f0: 125, f1: 50, len: 0.38, clickV: 0.1 }); R.duckAt(t, Fl.duck * 0.6); } });
+        if (b >= sec.intro) {
+          [4, 12].forEach(s => { const t = T(s, rD); if (S.ok(t)) clap(R, t, 0.22, { verb: 0.3 }); });
+          if (S.flavour === 3 && rD() < 0.35) { const t = T(pick(rD, [7, 11, 15]), rD); if (S.ok(t)) rim(R, t, 0.14, { f: 2000, pan: 0.35, delay: 0.25 }); }
+        }
+        for (let s = 0; s < 16; s++) {
+          const t = T(s, rD); if (!S.ok(t)) continue;
+          shaker(R, t, (s % 2 ? 0.035 : 0.06) + rD() * 0.02, { pan: 0.3 });
+          if (b >= sec.intro && s % 4 === 2 && !(S.flavour === 2 && rD() < 0.3)) hat(R, t, 0.07, { open: true, d: 0.14, pan: -0.15 });
+          if (b >= sec.intro && congaPat[s]) conga(R, t, 0.16 + rD() * 0.1, congaPat[s], { pan: congaPat[s] > 230 ? 0.4 : -0.35 });
+        }
+      }
+      if (on.bass && !bd && b >= sec.intro) {
+        const root = rootNote(S, ch, 31);
+        bassPat.forEach(([s, iv, len]) => { const t = T(s, rB); if (S.ok(t)) bass(R, t, root + iv, len * S.stepD * 0.9, 0.42, { type: 'sub', dec: 0.3, sus: 0.6, drift: Fl.drift }); });
+      }
+      if (on.chords) {
+        const notes = chordNotes(S, ch, lo, true).slice(0, 4);
+        const hits = bd ? [[0, 16]] : (b % 2 ? stabB : stabA);
+        hits.forEach(([s, len]) => {
+          const t = T(s, rC); if (!S.ok(t)) return;
+          const v = (bd ? 0.05 : 0.065) * (0.9 + rC() * 0.2);
+          notes.forEach((m, k) => epiano(R, t + k * 0.003, m, len * S.stepD * 0.95, v, { drift: Fl.drift, pan: (k - 1.5) * 0.12, delay: S.flavour === 1 ? 0 : 0.15 }));
+        });
+      }
+      if (on.melody && b >= melIn && (b - melIn) % 8 === 0) {
+        playMelody(S, mel, b, 'dorian', 60 + S.key + (S.key < 5 ? 12 : 0), chordAt, (bar, step, m, len) => {
+          if (S.inBreak(bar) && step > 8) return;
+          const t = S.T(bar, step) + h(rM); if (S.ok(t)) vibe(R, t, m, len * S.stepD, 0.09);
+        });
+      }
+      if (on.extra) {
+        if (b % bpc === 0) { const t = S.T(b, 0); if (S.ok(t)) pad(R, t, chordNotes(S, ch, 48 + (lo - 55)), Math.min(bpc, S.bars - b) * S.barD, bd ? 0.03 : 0.018, { cut0: 900, a: 0.8, r: 1, det: 8, drift: Fl.drift, verb: 0.45, width: 0.8 }); }
+        if (S.breaks.some(x => x[1] === b)) { const t = S.T(b, 0); if (S.ok(t)) crash(R, t, 0.12); }
+        const rb = S.breaks.find(x => b === Math.max(x[0], x[1] - 2));
+        if (rb) { const t = S.T(b, 0); if (S.ok(t)) riser(R, t, (rb[1] - b) * S.barD, 0.16); }
+        if (S.flavour === 3 && b % 16 === 12 && rX() < 0.5) { const t = S.T(b, 0); if (S.ok(t)) swell(R, t, 4 * S.barD, 0.08, { f1: 2500 }); }
+      }
+    };
+  }
+
   /* ---------- catalogue ---------- */
   const STYLES = {
     progressive: {
@@ -675,6 +775,12 @@
       bpm: [116, 122, 130], key: 9, scale: 'minor', flavours: true, play: progressive, autoBreaks: houseAutoBreaks,
       layers: [['drums', 'Drums'], ['bass', 'Bass'], ['chords', 'Pads'], ['melody', 'Arp / lead'], ['extra', 'Risers & FX']],
       rig: (S, Fl) => ({ sat: Fl.sat, lp: Fl.lp, verbTime: Fl.verbTime, verbWet: Fl.verbWet, delayTime: S.beat * 0.75, delayWet: Fl.delayWet, delayFb: Fl.delayFb, delayWobble: Fl.delayWobble })
+    },
+    lounge: {
+      label: 'Lounge house', blurb: 'Warm Rhodes chords, congas and a deep, soft groove.',
+      bpm: [110, 118, 124], key: 2, scale: 'minor', flavours: true, play: lounge, autoBreaks: houseAutoBreaks,
+      layers: [['drums', 'Drums'], ['bass', 'Bass'], ['chords', 'Rhodes'], ['melody', 'Vibraphone'], ['extra', 'Pads & FX']],
+      rig: (S, Fl) => ({ sat: Fl.sat * 0.6, lp: Math.min(Fl.lp, 14000), verbTime: Fl.verbTime * 0.8, verbWet: Fl.verbWet * 0.8, delayTime: S.beat * 0.75, delayWet: Fl.delayWet * 0.8, delayFb: Fl.delayFb * 0.8, delayWobble: Fl.delayWobble })
     },
     bossa: {
       label: 'Bossa nova', blurb: 'Nylon guitar, soft brushes and a flute line.', tempo: false,
