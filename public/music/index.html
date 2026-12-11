@@ -108,6 +108,7 @@ footer p{margin:0 0 8px;max-width:70ch}
       <div class="info" id="info">Nothing generated yet.</div>
       <button id="mp3" type="button" disabled>Download MP3</button>
       <button id="wav" type="button" disabled>Download WAV</button>
+      <button id="share" type="button" disabled hidden>Share</button>
     </div>
   </section>
 
@@ -268,9 +269,11 @@ footer p{margin:0 0 8px;max-width:70ch}
       try { buffer = await E.render(opts, progress); } finally { rendering = false; }
       rendered = opts; offset = 0;
       $('waveMsg').hidden = true; showInfo();
-      ['play', 'mp3', 'wav'].forEach(id => $(id).disabled = false);
+      ['play', 'mp3', 'wav', 'share'].forEach(id => $(id).disabled = false); $('share').textContent = 'Share';
       drawWave(0);
       play();
+      // Prepare the MP3 in the background, so Share can open the share sheet straight from a tap.
+      if (canShareFiles) setTimeout(() => encodeMp3().catch(() => {}), 500);
     } catch (e) {
       $('waveMsg').textContent = 'Could not render: ' + (e && e.message || e);
     } finally {
@@ -363,25 +366,65 @@ footer p{margin:0 0 8px;max-width:70ch}
     if (!lame) lame = loadScript('lame.min.js').catch(e => { lame = null; throw e; });
     return lame;
   }
+  // One MP3 per generated track, encoded once (in the background after Generate) and reused
+  // by Download MP3 and Share.
+  let mp3 = null; // { buf, promise, blob }
+  function encodeMp3(onProgress) {
+    if (mp3 && mp3.buf === buffer) return mp3.promise;
+    const buf = buffer, job = { buf, blob: null };
+    job.promise = (async () => {
+      await loadLame();
+      const enc = new window.lamejs.Mp3Encoder(2, buf.sampleRate, 192);
+      const toI16 = d => { const o = new Int16Array(d.length); for (let i = 0; i < d.length; i++) { const x = Math.max(-1, Math.min(1, d[i])); o[i] = x < 0 ? x * 32768 : x * 32767; } return o; };
+      const L = toI16(buf.getChannelData(0)), R = toI16(buf.getChannelData(1)), parts = [], blk = 1152 * 40;
+      for (let i = 0; i < L.length; i += blk) {
+        const p = enc.encodeBuffer(L.subarray(i, i + blk), R.subarray(i, i + blk)); if (p.length) parts.push(new Uint8Array(p));
+        if ((i / blk) % 10 === 0) { if (onProgress && mp3 === job) onProgress(i / L.length); await new Promise(r => setTimeout(r)); }
+      }
+      const f = enc.flush(); if (f.length) parts.push(new Uint8Array(f));
+      job.blob = new Blob(parts, { type: 'audio/mpeg' });
+      return job.blob;
+    })();
+    job.promise.catch(() => { if (mp3 === job) mp3 = null; });
+    mp3 = job;
+    return job.promise;
+  }
   $('mp3').addEventListener('click', async () => {
     if (buffer) track('download-mp3');
     if (!buffer || busy) return;
-    busy = true; const btn = $('mp3'); btn.disabled = true; btn.textContent = 'Encoding…';
+    const btn = $('mp3'); btn.disabled = true; btn.textContent = 'Encoding…';
     try {
-      await loadLame();
-      const enc = new window.lamejs.Mp3Encoder(2, buffer.sampleRate, 192);
-      const toI16 = d => { const o = new Int16Array(d.length); for (let i = 0; i < d.length; i++) { const s = Math.max(-1, Math.min(1, d[i])); o[i] = s < 0 ? s * 32768 : s * 32767; } return o; };
-      const L = toI16(buffer.getChannelData(0)), R = toI16(buffer.getChannelData(1)), parts = [], blk = 1152 * 40;
-      for (let i = 0; i < L.length; i += blk) {
-        const p = enc.encodeBuffer(L.subarray(i, i + blk), R.subarray(i, i + blk)); if (p.length) parts.push(new Uint8Array(p));
-        if ((i / blk) % 10 === 0) { progress(i / L.length); await new Promise(r => setTimeout(r)); }
-      }
-      const f = enc.flush(); if (f.length) parts.push(new Uint8Array(f));
+      const blob = await encodeMp3(progress);
       progress(1);
-      await deliver(new Blob(parts, { type: 'audio/mpeg' }), fileName('mp3'));
+      await deliver(blob, fileName('mp3'));
     } catch (e) {
       $('info').textContent = 'MP3 encoding failed. Try the WAV download.';
-    } finally { progress(1); busy = false; btn.disabled = false; btn.textContent = 'Download MP3'; }
+    } finally { progress(1); btn.disabled = false; btn.textContent = 'Download MP3'; }
+  });
+
+  // Share: the phone's own share sheet with the MP3 attached (only where sharing files works).
+  const canShareFiles = (() => { try { return !!(navigator.canShare && navigator.canShare({ files: [new File([new Uint8Array(1)], 't.mp3', { type: 'audio/mpeg' })] })); } catch (e) { return false; } })();
+  $('share').hidden = !canShareFiles;
+  $('share').addEventListener('click', async () => {
+    if (!buffer || busy) return;
+    const btn = $('share');
+    const share = blob => navigator.share({ files: [new File([blob], fileName('mp3'), { type: 'audio/mpeg' })], title: 'Music from koorevaar.com/music' });
+    // The share sheet only opens right after a tap: share at once when the MP3 is ready.
+    if (mp3 && mp3.buf === buffer && mp3.blob) {
+      track('share');
+      try { await share(mp3.blob); } catch (e) { if (e && e.name !== 'AbortError') $('info').textContent = 'Sharing did not work here. Use Download MP3.'; }
+      return;
+    }
+    btn.disabled = true; btn.textContent = 'Preparing…';
+    try {
+      const blob = await encodeMp3(progress); progress(1);
+      track('share');
+      try { await share(blob); } catch (e) {
+        if (e && e.name === 'NotAllowedError') { btn.textContent = 'Ready: tap Share'; btn.disabled = false; return; } // tap expired while encoding
+        if (e && e.name !== 'AbortError') $('info').textContent = 'Sharing did not work here. Use Download MP3.';
+      }
+    } catch (e) { $('info').textContent = 'MP3 encoding failed. Try the WAV download.'; }
+    btn.disabled = false; btn.textContent = 'Share';
   });
 
   drawControls();

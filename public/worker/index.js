@@ -27,7 +27,7 @@
  * - POST /api/music-usage   records one Generate or download press on /music/
  *                            in the same demo_executions table (demo_name
  *                            "music-generator"; feature generate,
- *                            download-mp3 or download-wav).
+ *                            download-mp3, download-wav or share).
  * - GET  /api/ai-messages-count  total "Ask about Patrick" messages sent,
  *                            counted from the same demo_executions rows.
  * - GET  /api/embeddings-count   total embeddings backing the assistant's
@@ -453,7 +453,7 @@ async function handleAssistantUsage(request, env) {
 // Fire-and-forget usage log for the /music/ generator: one row per Generate
 // or download press, in the shared demo_executions table. The feature name
 // must be one of a fixed list, so the browser can't write anything else.
-const MUSIC_FEATURES = new Set(["generate", "download-mp3", "download-wav"]);
+const MUSIC_FEATURES = new Set(["generate", "download-mp3", "download-wav", "share"]);
 const MUSIC_DAILY_CAP = 200;
 async function handleMusicUsage(request, env) {
   try {
