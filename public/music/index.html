@@ -195,7 +195,7 @@ footer p{margin:0 0 8px;max-width:70ch}
     markStale();
   }
   function drawBreak() {
-    const s = cur(), k = st.brk, barD = 240 / bpmOf(s), max = Math.max(1, st.length - 1);
+    const s = cur(), k = st.brk, barD = 240 / bpmOf(s), max = Math.max(1, Math.floor((st.length - barD) * 2) / 2);
     k.at = Math.min(Math.max(0.5, k.at), max);
     document.querySelectorAll('#brkMode [data-brk]').forEach(b => b.setAttribute('aria-pressed', b.dataset.brk === k.mode));
     $('brkAt').hidden = k.mode !== 'at';
@@ -207,7 +207,10 @@ footer p{margin:0 0 8px;max-width:70ch}
   }
   function settings() {
     const s = cur(), k = st.brk;
-    return { style: s.id, flavour: s.flavours ? st.flavour : 0, bpm: bpmOf(s), key: keyOf(s), length: st.length, seed: st.seed, layers: Object.fromEntries(s.layers.map(l => [l.id, isOn(l)])),
+    let layers = Object.fromEntries(s.layers.map(l => [l.id, isOn(l)]));
+    // Layer choices are shared between styles, so a switch can leave every layer off: fall back to the defaults.
+    if (!Object.values(layers).some(Boolean)) layers = Object.fromEntries(s.layers.map(l => [l.id, l.on]));
+    return { style: s.id, flavour: s.flavours ? st.flavour : 0, bpm: bpmOf(s), key: keyOf(s), length: st.length, seed: st.seed, layers,
       break: k.mode === 'at' ? { mode: 'at', at: k.at, bars: k.bars } : { mode: k.mode } };
   }
   function markStale() {
@@ -250,6 +253,8 @@ footer p{margin:0 0 8px;max-width:70ch}
   const track = f => { try { navigator.sendBeacon && navigator.sendBeacon('/api/music-usage', new URLSearchParams({ f })); } catch (e) {} };
   $('gen').addEventListener('click', async () => {
     if (!busy) track('generate');
+    // Create/resume the audio output inside the click: iOS Safari only allows it during a user gesture.
+    try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch (e) {}
     if (busy) return;
     busy = true; stop(); $('gen').disabled = true; $('gen').textContent = 'Generating…';
     $('waveMsg').textContent = 'Composing and rendering…'; $('waveMsg').hidden = false;

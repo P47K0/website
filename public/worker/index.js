@@ -454,18 +454,32 @@ async function handleAssistantUsage(request, env) {
 // or download press, in the shared demo_executions table. The feature name
 // must be one of a fixed list, so the browser can't write anything else.
 const MUSIC_FEATURES = new Set(["generate", "download-mp3", "download-wav"]);
+const MUSIC_DAILY_CAP = 200;
 async function handleMusicUsage(request, env) {
   try {
     const body = await request.text();
     const feature = new URLSearchParams(body).get("f") || "";
     if (!MUSIC_FEATURES.has(feature)) return Response.json({ ok: false }, { status: 400 });
+    // Only count presses from this site's own pages (same check as the wish-view beacon).
+    const origin = request.headers.get("Origin");
+    const sameOrigin = origin
+      ? origin === new URL(request.url).origin
+      : request.headers.get("Sec-Fetch-Site") === "same-origin";
+    if (!sameOrigin) return Response.json({ ok: false }, { status: 403 });
     const ip = request.headers.get("CF-Connecting-IP") || "0.0.0.0";
     const ua = request.headers.get("User-Agent") || "";
     const { hash } = await dailyVisitorHash(ip, ua, env.VISITOR_HASH_SALT);
+    const now = new Date().toISOString();
+    // Daily cap per visitor, so a script can't flood the shared table.
+    const used = await env.TEXT_ANALYSIS_DB.prepare(
+      `SELECT COUNT(*) AS n FROM demo_executions
+       WHERE demo_name = ? AND client_hash = ? AND executed_at >= ?`
+    ).bind("music-generator", hash, now.slice(0, 10)).first();
+    if ((used?.n ?? 0) >= MUSIC_DAILY_CAP) return Response.json({ ok: false }, { status: 429 });
     await env.TEXT_ANALYSIS_DB.prepare(
       `INSERT INTO demo_executions (demo_name, feature_name, executed_at, client_hash)
        VALUES (?, ?, ?, ?)`
-    ).bind("music-generator", feature, new Date().toISOString(), hash).run();
+    ).bind("music-generator", feature, now, hash).run();
     return Response.json({ ok: true });
   } catch (err) {
     console.error("music-usage error:", err.message);
