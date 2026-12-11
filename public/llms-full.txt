@@ -15,7 +15,7 @@ Every side project starts from "what can the free tiers cover" — Cloudflare Wo
 - AI-assisted development since: April 2025
 - Certifications: 7
 - Live AI projects: 8
-- Side projects: 18
+- Side projects: 19
 
 ## Site statistics
 
@@ -100,6 +100,12 @@ A button on my contact page asks an LLM to write a personalized message requesti
 - Links: [Try it](https://contact.koorevaar.com/)
 
 ## Other side projects
+
+### Music generator: royalty-free background tracks
+
+Web Audio API, synthesized in the browser, 7 styles, WAV + MP3 download · Dec 2026
+
+- Links: [Try it](https://www.koorevaar.com/music/)
 
 ### Small translation test project with a prompt feedback loop
 

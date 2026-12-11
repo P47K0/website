@@ -143,7 +143,7 @@ footer p{margin:0 0 8px;max-width:70ch}
   <footer>
     <p><b>Free to use.</b> Tracks made here are yours to use in videos, reels, podcasts, games and client work, commercially too. No attribution needed.</p>
     <!-- Ko-fi link: add the sponsor link here, e.g. <p><a href="https://ko-fi.com/...">Support this on Ko-fi</a></p> -->
-    <p>Made by <a href="/">Patrick Koorevaar</a>. Built with the Web Audio API; MP3 encoding by <a href="https://github.com/zhuker/lamejs">lamejs</a> (LGPL).</p>
+    <p>Made by <a href="/">Patrick Koorevaar</a>. Built with the Web Audio API; MP3 encoding by <a href="https://github.com/zhuker/lamejs">lamejs</a>, a JavaScript port of <a href="https://lame.sourceforge.net/">LAME</a> (LGPL, <a href="LICENSE-lamejs.txt">licence</a>).</p>
   </footer>
 </div>
 
@@ -340,7 +340,7 @@ footer p{margin:0 0 8px;max-width:70ch}
   function loadScript(url) { return new Promise((ok, no) => { const s = document.createElement('script'); s.src = url; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
   let lame = null;
   function loadLame() {
-    if (!lame) lame = loadScript('lame.min.js').catch(() => loadScript('https://cdnjs.cloudflare.com/ajax/libs/lamejs/1.2.1/lame.min.js'));
+    if (!lame) lame = loadScript('lame.min.js').catch(e => { lame = null; throw e; });
     return lame;
   }
   $('mp3').addEventListener('click', async () => {
