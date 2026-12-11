@@ -576,7 +576,7 @@
   // Breaks are [startBar, endBar) pairs. "at": the first one starts at the chosen bar, then one every 32 bars.
   function planBreaks(S, auto) {
     if (S.brk.mode === 'none') return [];
-    if (S.brk.mode === 'at') { const out = []; for (let b = S.brk.bar; b < S.B - 1; b += S.brk.bars + 32) out.push([b, Math.min(b + S.brk.bars, S.B)]); return out; }
+    if (S.brk.mode === 'at') { const out = []; for (let b = S.brk.bar; b < S.B; b += S.brk.bars + 32) out.push([b, Math.min(b + S.brk.bars, S.B)]); return out; }
     return auto ? auto(S.B) : [];
   }
   function houseAutoBreaks(B) {
@@ -1109,7 +1109,7 @@
           c.suspend(at).then(() => {
             R.live = R.live.filter(x => { if (x[0] > at) return true; for (let i = 1; i < x.length; i++) x[i].disconnect(); return false; });
             until(at + chunk + ahead); if (onProgress) onProgress(at / L); c.resume();
-          });
+          }).catch(() => { until(Infinity); try { c.resume(); } catch (e) {} });
         }
       } catch (e) { lazy = false; }
     }
