@@ -1140,7 +1140,8 @@
 
   const api = {
     KEYS, FLAVOUR_LABELS, render, toWav,
-    styles: Object.keys(STYLES).map(id => ({ id, label: STYLES[id].label, blurb: STYLES[id].blurb, bpm: STYLES[id].bpm.slice(), key: STYLES[id].key, scale: STYLES[id].scale, flavours: STYLES[id].flavours, tempo: STYLES[id].tempo !== false, breaks: !!STYLES[id].autoBreaks, layers: STYLES[id].layers.map(l => ({ id: l[0], label: l[1], on: l[2] !== false })) }))
+    // Electronic styles first, then the acoustic ones.
+    styles: ['progressive', 'lounge', 'minimal', 'lofi', 'pop', 'bossa', 'piano'].filter(id => STYLES[id]).map(id => ({ group: id === 'bossa' || id === 'piano' ? 'Acoustic' : 'Electronic', id, label: STYLES[id].label, blurb: STYLES[id].blurb, bpm: STYLES[id].bpm.slice(), key: STYLES[id].key, scale: STYLES[id].scale, flavours: STYLES[id].flavours, tempo: STYLES[id].tempo !== false, breaks: !!STYLES[id].autoBreaks, layers: STYLES[id].layers.map(l => ({ id: l[0], label: l[1], on: l[2] !== false })) }))
   };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.MusicEngine = api;
