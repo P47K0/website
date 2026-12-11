@@ -1230,10 +1230,38 @@
   };
   const FLAVOUR_LABELS = { 4: 'Neutral', 1: 'Deep and hypnotic', 2: 'Melodic and hazy', 3: 'Loose and organic' };
 
-  function render(opts, onProgress) {
+  // Seconds of silence at the start (e.g. when the instruments of the intro are switched off).
+  function leadSilence(buf) {
+    const a = buf.getChannelData(0), b = buf.numberOfChannels > 1 ? buf.getChannelData(1) : a;
+    for (let i = 0; i < a.length; i++) if (Math.abs(a[i]) > 0.003 || Math.abs(b[i]) > 0.003) return Math.max(0, i / buf.sampleRate - 0.02);
+    return 0;
+  }
+  // Renders the track; if it starts with silence, renders it again that much longer and cuts the
+  // silence off, so the track keeps its length (and a set break its time).
+  async function render(opts, onProgress) {
+    const L = clamp(+opts.length || 60, 5, 300);
+    let buf = await renderOnce(opts, onProgress), lead = leadSilence(buf);
+    if (lead < 0.5) return buf;
+    // Entries scale with the length, so a longer render starts later too: extend until it covers the silence.
+    let extra = 0;
+    for (let i = 0; i < 3 && lead > extra + 0.05; i++) {
+      extra = Math.min(100, lead * 1.4 + 1);
+      const o2 = Object.assign({}, opts, { length: L + extra });
+      if (opts.break && opts.break.mode === 'at') o2.break = Object.assign({}, opts.break, { at: opts.break.at + extra });
+      buf = await renderOnce(o2, onProgress); lead = leadSilence(buf);
+    }
+    // cut so that a set break keeps its time: the extra seconds (the break was moved by them), else the silence
+    const cut = opts.break && opts.break.mode === 'at' ? extra : Math.min(lead, buf.duration - L);
+    const from = Math.round(cut * buf.sampleRate), n = Math.min(Math.round(L * buf.sampleRate), buf.length - from);
+    const out = new AudioBuffer({ length: n, numberOfChannels: buf.numberOfChannels, sampleRate: buf.sampleRate });
+    for (let ch = 0; ch < buf.numberOfChannels; ch++) out.copyToChannel(buf.getChannelData(ch).subarray(from, from + n), ch);
+    out.breaks = buf.breaks.map(x => [x[0] - cut, x[1] - cut]).filter(x => x[1] > 0).map(x => [Math.max(0, x[0]), Math.min(L, x[1])]);
+    return out;
+  }
+  function renderOnce(opts, onProgress) {
     const st = STYLES[opts.style];
     if (!st) return Promise.reject(new Error('Unknown style ' + opts.style));
-    const L = clamp(+opts.length || 60, 5, 300);
+    const L = clamp(+opts.length || 60, 5, 400);
     const flavour = st.flavours ? clamp(+opts.flavour || 4, 1, 4) : 0, Fl = flavour ? FLAVOURS[flavour] : {};
     const bpm = clamp(+opts.bpm || (st.flavourBpm && st.flavourBpm[flavour]) || st.bpm[1], 40, 200);
     const Ctx = root.OfflineAudioContext || root.webkitOfflineAudioContext;

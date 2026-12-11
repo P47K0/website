@@ -419,7 +419,7 @@ footer p{margin:0 0 8px;max-width:70ch}
   $('share').addEventListener('click', async () => {
     if (!buffer || busy) return;
     const btn = $('share');
-    const name = fileName('mp3'), share = blob => navigator.share({ files: [new File([blob], name, { type: 'audio/mpeg' })], title: 'Music from koorevaar.com/music' });
+    const name = fileName('mp3'), share = blob => navigator.share({ files: [new File([blob], name, { type: 'audio/mpeg' })] });
     // The share sheet only opens right after a tap: share at once when the MP3 is ready.
     if (mp3 && mp3.buf === buffer && mp3.blob) {
       track('share');
