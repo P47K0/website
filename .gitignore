@@ -6,3 +6,6 @@
 !.dev.vars.example
 .env*
 !.env.example
+
+# Claude Code local settings and worktrees
+.claude/
