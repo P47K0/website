@@ -946,6 +946,118 @@
     };
   }
 
+
+  /* ---------- acid house: step-sequenced acid bass and a drum machine ---------- */
+  // Metallic hi-hat source: six detuned square waves, calculated once per render.
+  function metalBuf(R) {
+    if (R.metal) return R.metal;
+    const c = R.ctx, n = Math.floor(SR * 0.6), b = c.createBuffer(1, n, SR), d = b.getChannelData(0);
+    const fs = [205.3, 304.4, 369.6, 522.7, 540, 800].map(f => f * 2.6);
+    for (let i = 0; i < n; i++) { let x = 0; for (const f of fs) x += ((i * f / SR) % 1) < 0.5 ? 1 : -1; d[i] = x / 6; }
+    return (R.metal = b);
+  }
+  function metalHat(R, t, v, o) {
+    o = o || {};
+    const c = R.ctx, d = o.open ? (o.d || 0.28) : (o.d || 0.045);
+    END = t + d + 0.05;
+    const src = c.createBufferSource(); src.buffer = metalBuf(R);
+    const bp = F(c, 'bandpass', 10000, 0.7), hp = F(c, 'highpass', o.f || 7200, 0.7), g = G(c, 0);
+    perc(g.gain, t, v, 0.0008, d);
+    chain(src, bp, hp, g); out(R, g, R.drums, { pan: o.pan, verb: o.verb });
+    src.start(t, R.nr() * 0.2); src.stop(t + d + 0.03);
+  }
+  // One bar of the acid line: a single voice, so slides glide without retriggering.
+  // steps: 16 x { m (midi) | null, acc, slide }; ts: the 16 step times.
+  function acidBar(R, ts, steps, stepD, o) {
+    const c = R.ctx, first = steps.find(x => x.m != null); if (!first) return;
+    const t0 = ts[0], end = ts[15] + stepD + 0.25;
+    END = end + 0.05;
+    const os = O(c, o.wave || 'sawtooth', mtof(first.m));
+    const lp1 = F(c, 'lowpass', o.cut, o.res), lp2 = F(c, 'lowpass', o.cut, Math.max(0.7, o.res * 0.45)), g = G(c, 0);
+    const ws = c.createWaveShaper(); ws.curve = satCurve(o.drive || 1.8);
+    chain(os, lp1, lp2, g, ws);
+    out(R, ws, R.music, { pan: 0, delay: o.delay || 0, verb: 0.08 });
+    let prevSlide = false, lastF = mtof(first.m);
+    for (let i = 0; i < 16; i++) {
+      const st = steps[i], ti = ts[i];
+      if (st.m == null) { prevSlide = false; continue; }
+      const f = mtof(st.m), vel = o.v * (st.acc ? 1.4 : 1), nextOn = i < 15 && steps[i + 1].m != null, holds = st.slide && nextOn;
+      if (prevSlide) {
+        os.frequency.setValueAtTime(lastF, ti); os.frequency.linearRampToValueAtTime(f, ti + stepD * 0.55);
+      } else {
+        os.frequency.setValueAtTime(f, ti);
+        g.gain.setValueAtTime(0, ti); g.gain.linearRampToValueAtTime(vel, ti + 0.003);
+        // filter envelope: opens at the note start, closes quickly (faster and higher on accents)
+        const peak = Math.min(16000, o.cut + o.env * (st.acc ? 1.8 : 1)), tau = st.acc ? 0.05 : 0.09 * (o.decay || 1);
+        [lp1, lp2].forEach(lp => { lp.frequency.setValueAtTime(peak, ti); lp.frequency.setTargetAtTime(o.cut, ti + 0.004, tau); });
+      }
+      if (!holds) { g.gain.setValueAtTime(vel, ti + stepD * 0.62); g.gain.linearRampToValueAtTime(0, ti + stepD * 0.62 + 0.012); }
+      prevSlide = holds; lastF = f;
+    }
+    os.start(t0); os.stop(end);
+  }
+  function acid(R, S) {
+    const on = S.on, B = S.B;
+    const rD = rnd(S.seed, 'drums'), rB = rnd(S.seed, 'bass'), rC = rnd(S.seed, 'chords'), rX = rnd(S.seed, 'fx');
+    const intro = B >= 24 ? 8 : B >= 12 ? 4 : 0, acidIn = intro > 0 ? Math.min(intro, 4) : 0;
+    // the variation picks the root movement (per 4 bars) and two 16-step patterns
+    const roots = pick(rC, [[0], [0, 0, 0, 5], [0, 0, 10, 8], [0, 3], [0, 0, 5, 3]]);
+    const pool = pick(rB, [[0, 0, 0, 12, 12, 3, 7, 10], [0, 0, 12, 7, 10, 3, 15, 5], [0, 0, 0, 12, -2, 3, 5, 7]]);
+    const makePat = density => {
+      const p = [];
+      for (let i = 0; i < 16; i++) {
+        const onStep = i === 0 || rB() < density;
+        p.push(onStep ? { iv: pick(rB, pool) + (rB() < 0.12 ? 12 : 0), acc: rB() < 0.28, slide: rB() < 0.22 } : { iv: null });
+      }
+      return p;
+    };
+    const A = makePat(0.68 + rB() * 0.12), Bp = makePat(0.6 + rB() * 0.15);
+    const wave = pick(rB, ['sawtooth', 'sawtooth', 'square']);
+    const baseCut = 260 + rB() * 260, sweepP = pick(rX, [16, 24, 32]), envP = pick(rX, [12, 20, 28]), ph = rX() * 6.28;
+    const kickV = pick(rD, [[0, 4, 8, 12], [0, 4, 8, 12], [0, 4, 8, 12, 14]]);
+    const openHat = pick(rD, [true, true, false]), ride = rD() < 0.4;
+    const stabPat = pick(rC, [[3, 10], [6, 14], [2, 10], [7]]);
+
+    return function (b) {
+      const br = S.inBreak(b), bd = !!br, T = s => S.T(b, s), root = rootNote(S, [roots[Math.floor(b / 4) % roots.length], 'm7'], 33);
+      const lastBD = bd && b === br[1] - 1;
+      // drum machine
+      if (on.drums && !bd) {
+        kickV.forEach(s => { const t = T(s); if (S.ok(t)) { kick(R, t, s === 14 ? 0.55 : 1, { f0: 210, f1: 48, pd: 0.05, len: 0.45, clickV: 0.45 }); R.duckAt(t, 0.32); } });
+        if (b >= Math.min(intro, 4)) [4, 12].forEach(s => { const t = T(s); if (S.ok(t)) clap(R, t, 0.3, { d: 0.14 }); });
+        for (let s = 0; s < 16; s++) {
+          const t = T(s); if (!S.ok(t)) continue;
+          if (s % 4 === 2) { if (openHat && b >= 2) metalHat(R, t, 0.12, { open: true, pan: -0.15 }); else metalHat(R, t, 0.09, { pan: -0.15 }); }
+          else if (b >= 1 || s % 2 === 0) metalHat(R, t, s % 2 ? 0.05 : 0.07, { pan: 0.2 });
+          if (ride && b >= intro && s % 4 === 0) metalHat(R, t, 0.05, { open: true, d: 0.5, f: 5200, pan: 0.35, verb: 0.15 });
+        }
+      }
+      if (on.drums && lastBD) for (let s = 0; s < 16; s++) { const t = T(s); if (S.ok(t) && (s >= 8 || s % 2 === 0)) snare(R, t, 0.08 + 0.32 * s / 16, { verb: 0.25 }); }
+      // the acid line: filter cutoff and envelope sweep slowly; in a break the resonance rises
+      if (on.bass && b >= acidIn) {
+        const pat = b % 4 === 3 ? Bp : A, ts = [];
+        for (let s = 0; s < 16; s++) ts.push(T(s));
+        if (ts[0] >= 0 && ts[0] < S.L - 0.05) {
+          const sw = 0.5 + 0.5 * Math.sin(2 * Math.PI * b / sweepP + ph), ev = 0.5 + 0.5 * Math.sin(2 * Math.PI * b / envP + ph * 1.7);
+          const intoBreak = bd ? (b - br[0] + 1) / (br[1] - br[0]) : 0;
+          const cut = baseCut * Math.pow(2, 2.2 * sw) * (b < intro ? 0.6 + 0.4 * b / Math.max(1, intro) : 1) * (1 + intoBreak);
+          const steps = pat.map(x => x.iv == null ? { m: null } : { m: root + x.iv, acc: x.acc, slide: x.slide });
+          acidBar(R, ts, steps, S.stepD, { wave, cut, res: 9 + 7 * ev + (bd ? 6 * intoBreak : 0), env: 900 + 2600 * ev, decay: 0.8 + 0.6 * (1 - ev), v: 0.2, drive: 1.6 + ev, delay: bd ? 0.3 : 0.12 });
+        }
+      }
+      // sparse chord stabs, every other bar
+      if (on.chords && b >= intro && b % 2 === 1 && !bd) {
+        const notes = chordNotes(S, [roots[Math.floor(b / 4) % roots.length], 'm7'], 57);
+        stabPat.forEach(s => { const t = T(s); if (S.ok(t)) pad(R, t, notes, S.stepD * 0.8, 0.05, { sound: 'saw', cut0: 2200, a: 0.003, r: 0.15, det: 7, delay: 0.4, verb: 0.25, width: 0.5 }); });
+      }
+      if (on.extra) {
+        if ((b === intro && b > 0) || S.breaks.some(x => x[1] === b)) { const t = T(0); if (S.ok(t)) crash(R, t, 0.16); }
+        const rb = S.breaks.find(x => b === Math.max(x[0], x[1] - 2));
+        if (rb) { const t = T(0); if (S.ok(t)) riser(R, t, (rb[1] - b) * S.barD, 0.22); }
+      }
+    };
+  }
+
   function lofi(R, S) {
     const on = S.on, B = S.B;
     const rD = rnd(S.seed, 'drums'), rB = rnd(S.seed, 'bass'), rC = rnd(S.seed, 'chords'), rM = rnd(S.seed, 'melody');
@@ -1085,6 +1197,12 @@
       layers: [['drums', 'Drums'], ['bass', 'Bass'], ['chords', 'Stabs'], ['melody', 'Blips'], ['extra', 'Pads & FX']],
       rig: (S, Fl) => ({ sat: Fl.sat, lp: Fl.lp, verbTime: Fl.verbTime * 0.9, verbWet: Fl.verbWet * 0.8, delayTime: S.beat * 0.75, delayWet: Math.max(0.32, Fl.delayWet), delayFb: 0.5, delayWobble: Fl.delayWobble })
     },
+    acid: {
+      label: 'Acid house', blurb: 'Squelchy acid bassline, a punchy drum machine and slow filter sweeps.',
+      bpm: [118, 124, 134], key: 9, scale: 'minor', flavours: false, play: acid, swing: 0.04, autoBreaks: houseAutoBreaks,
+      layers: [['drums', 'Drum machine'], ['bass', 'Acid line'], ['chords', 'Stabs'], ['extra', 'FX']],
+      rig: S => ({ sat: 0.7, lp: 18000, verbTime: 1.8, verbWet: 0.16, delayTime: S.beat * 0.75, delayWet: 0.2, delayFb: 0.38 })
+    },
     bossa: {
       label: 'Bossa nova', blurb: 'Nylon guitar, soft brushes and a flute line.', tempo: false,
       bpm: [100, 128, 150], key: 2, scale: 'major', flavours: false, play: bossa, swing: 0,
@@ -1190,7 +1308,7 @@
   const api = {
     KEYS, FLAVOUR_LABELS, render, toWav,
     // Electronic styles first, then the acoustic ones.
-    styles: ['progressive', 'lounge', 'minimal', 'lofi', 'pop', 'bossa', 'piano'].filter(id => STYLES[id]).map(id => ({ flavourBpm: STYLES[id].flavourBpm || null, group: id === 'bossa' || id === 'piano' ? 'Acoustic' : 'Electronic', id, label: STYLES[id].label, blurb: STYLES[id].blurb, bpm: STYLES[id].bpm.slice(), key: STYLES[id].key, scale: STYLES[id].scale, flavours: STYLES[id].flavours, tempo: STYLES[id].tempo !== false, breaks: !!STYLES[id].autoBreaks, layers: STYLES[id].layers.map(l => ({ id: l[0], label: l[1], on: l[2] !== false })) }))
+    styles: ['progressive', 'lounge', 'minimal', 'acid', 'lofi', 'pop', 'bossa', 'piano'].filter(id => STYLES[id]).map(id => ({ flavourBpm: STYLES[id].flavourBpm || null, group: id === 'bossa' || id === 'piano' ? 'Acoustic' : 'Electronic', id, label: STYLES[id].label, blurb: STYLES[id].blurb, bpm: STYLES[id].bpm.slice(), key: STYLES[id].key, scale: STYLES[id].scale, flavours: STYLES[id].flavours, tempo: STYLES[id].tempo !== false, breaks: !!STYLES[id].autoBreaks, layers: STYLES[id].layers.map(l => ({ id: l[0], label: l[1], on: l[2] !== false })) }))
   };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.MusicEngine = api;
