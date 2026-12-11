@@ -568,7 +568,10 @@
 
   /* ---------- styles ---------- */
   const FLAVOURS = {
-    1: { progs: [[[0, 'm9'], [8, 'maj7'], [3, 'maj9'], [10, 'add9']], [[0, 'm7'], [5, 'm9'], [8, 'maj7'], [7, 'm7']], [[0, 'm9'], [0, 'm9'], [10, 'add9'], [8, 'maj7']], [[0, 'm7'], [3, 'maj7'], [10, 'sus2'], [5, 'm7']]], padModes: ['sustain', 'pulse', 'sustain', 'swell'], padSounds: ['saw', 'warm', 'strings', 'glass', 'hollow', 'choir'], bpc: 4, swing: 0.03, hum: 0.001, drift: 0, sat: 0.4, lp: 17000, duck: 0.55, verbTime: 3.2, verbWet: 0.3, delayWet: 0.22, delayFb: 0.4, padDet: 10, padCut: [450, 3800], padV: 0.045 },
+    1: { progs: [[[0, 'm9'], [8, 'maj7'], [3, 'maj9'], [10, 'add9']], [[0, 'm7'], [5, 'm9'], [8, 'maj7'], [7, 'm7']], [[0, 'm9'], [0, 'm9'], [10, 'add9'], [8, 'maj7']], [[0, 'm7'], [3, 'maj7'], [10, 'sus2'], [5, 'm7']]], padModes: ['sustain', 'pulse', 'sustain', 'swell'], padSounds: ['saw', 'warm', 'strings', 'glass', 'hollow', 'choir'],
+      // uplifting: start on or lean on the major chords (III, VI, VII) of the minor key
+      brightProgs: [[[3, 'maj9'], [10, 'add9'], [8, 'maj7'], [10, 'sus2']], [[8, 'maj9'], [3, 'add9'], [10, 'add9'], [5, 'm9']], [[0, 'm9'], [8, 'maj9'], [3, 'add9'], [10, 'add9']], [[3, 'add9'], [8, 'maj7'], [0, 'm9'], [10, 'add9']]],
+      bpc: 4, swing: 0.03, hum: 0.001, drift: 0, sat: 0.8, lp: 17000, duck: 0.55, verbTime: 3.2, verbWet: 0.3, delayWet: 0.22, delayFb: 0.4, padDet: 10, padCut: [450, 3800], padV: 0.045 },
     2: { progs: [[[0, 'm9'], [8, 'maj9'], [5, 'm7'], [7, 'm7']], [[0, 'm9'], [3, 'maj7'], [8, 'maj9'], [10, 'dom7']], [[8, 'maj9'], [10, 'add9'], [0, 'm7'], [0, 'm9']], [[0, 'm7'], [7, 'm7'], [8, 'maj7'], [5, 'm9']]], padModes: ['sustain', 'stab', 'sustain', 'swell'], padSounds: ['saw', 'choir', 'strings', 'hollow', 'glass', 'warm'], bpc: 2, swing: 0.06, hum: 0.003, drift: 4, sat: 1.6, lp: 11000, duck: 0.4, verbTime: 3.6, verbWet: 0.36, delayWet: 0.3, delayFb: 0.5, padDet: 20, padCut: [1300, 2200], padV: 0.04 },
     3: { progs: [[[0, 'm7'], [0, 'sus2'], [10, 'add9'], [5, 'm7']], [[0, 'm7'], [0, 'm7'], [3, 'sus2'], [10, 'sus2']], [[0, 'sus2'], [5, 'm7'], [0, 'sus2'], [7, 'm7']], [[0, 'm9'], [10, 'add9'], [8, 'maj7'], [10, 'add9']]], padModes: ['sustain', 'pulse', 'stab', 'sustain'], padSounds: ['warm', 'glass', 'organ', 'hollow', 'saw', 'choir'], bpc: 4, swing: 0.12, hum: 0.012, drift: 14, sat: 0.6, lp: 15000, duck: 0.3, verbTime: 4.2, verbWet: 0.4, delayWet: 0.3, delayFb: 0.45, delayWobble: true, padDet: 12, padCut: [600, 1800], padV: 0.04 }
   };
@@ -599,7 +602,7 @@
     const rD = rnd(S.seed, 'drums'), rB = rnd(S.seed, 'bass'), rM = rnd(S.seed, 'melody'), rX = rnd(S.seed, 'fx');
     // The variation number picks the chords and how the pad behaves, not only the details.
     const rC = rnd(S.seed, 'chords');
-    const prog = pick(rC, Fl.progs), chordAt = b => prog[Math.floor(b / Fl.bpc) % prog.length];
+    const prog = Fl.brightProgs && rC() < 0.6 ? pick(rC, Fl.brightProgs) : pick(rC, Fl.progs), chordAt = b => prog[Math.floor(b / Fl.bpc) % prog.length];
     const rP = rnd(S.seed, 'padsound'), padSound = pick(rP, Fl.padSounds), padAir = rP() < 0.35;
     const padMode = pick(rC, Fl.padModes), padWave = pick(rC, ['sawtooth', 'sawtooth', 'triangle']), padLo = pick(rC, [52, 55, 58]);
     const padCut = lerp(Fl.padCut[0], Fl.padCut[1], 0.35 + rC() * 0.5), padIn = pick(rC, [0, 0, sec.intro]);
@@ -608,8 +611,8 @@
     // Style 1 on longer tracks: hi-hats fade in after a kick-and-bass intro and fade out before the end.
     const s1 = S.flavour === 1, hatFade = s1 && B >= 32;
     const hatIn0 = Math.round(B * 0.06), hatIn1 = Math.round(B * 0.14), hatOut0 = Math.round(B * 0.88);
-    const hatAmt = b => !hatFade ? 1 : b < hatIn0 ? 0 : b < hatIn1 ? (b - hatIn0 + 1) / (hatIn1 - hatIn0 + 1) : b >= hatOut0 ? Math.max(0.15, 1 - (b - hatOut0 + 1) / (B - hatOut0 + 1)) : 1;
-    const hatV = s1 ? 2.2 : 1, softBreak = s1 && S.brk.mode === 'auto';
+    const hatAmt = b => !hatFade ? 1 : b < hatIn0 ? 0 : b < hatIn1 ? (b - hatIn0 + 1) / (hatIn1 - hatIn0 + 1) : b >= hatOut0 ? Math.max(0.5, 1 - 0.5 * (b - hatOut0 + 1) / (B - hatOut0 + 1)) : 1;
+    const hatV = s1 ? 3 : 1, softBreak = s1 && S.brk.mode === 'auto';
 
     // per-track patterns
     const arpBank = [[0, 1, 2, 3, 4, 3, 2, 1, 0, 1, 2, 3, 4, 5, 4, 3], [0, 2, 4, 2, 1, 3, 5, 3, 0, 2, 4, 2, 1, 3, 5, 6], [0, -1, 2, 1, 3, -1, 2, 4, 0, -1, 2, 1, 3, 4, 5, -1], [4, 3, 2, 0, 4, 3, 1, 0, 5, 3, 2, 0, 5, 3, 1, 2]];
@@ -619,6 +622,12 @@
     const congaPat = []; for (let s = 0; s < 16; s++) congaPat.push(rD() < (s % 2 ? 0.22 : 0.35) ? pick(rD, [190, 250, 330]) : 0);
     const mel = melody8(rM, 0.7);
     const arpIn = Math.max(sec.intro, Math.floor(B * 0.2)), leadIn = Math.max(sec.intro, Math.floor(B * 0.3 / 2) * 2);
+    // Style 1: a light, high melody in the second half (after the main breakdown when there is one)
+    const mainBr = S.breaks.length ? S.breaks[S.breaks.length - 1] : null;
+    const topIn = s1 && B >= 24 ? Math.ceil((mainBr ? mainBr[1] : Math.floor(B * 0.5)) / 2) * 2 : Infinity;
+    const topBase = 72 + S.key - (S.key >= 6 ? 12 : 0), arpStart = pick(rM, [0, 1, 2, 3]);
+    // Style 1: the hi-hat pattern changes every 8 bars (deterministic per variation)
+    const hatVarOf = b => s1 ? Math.floor(rnd(S.seed, 'hatvar' + Math.floor(b / 8))() * 4) : 0;
 
     return function (b) {
       const br = S.inBreak(b), bd = !!br, ch = chordAt(b), prog01 = clamp(b / Math.max(1, B), 0, 1), lastBD = bd && b === br[1] - 1;
@@ -636,7 +645,14 @@
           if (S.flavour === 2 && rD() < 0.3) { const t = T(15); if (S.ok(t)) clap(R, t, 0.12, { d: 0.1 }); }
           if (S.flavour === 3 && rD() < 0.35) { const t = T(pick(rD, [7, 11, 14]), rD); if (S.ok(t)) rim(R, t, 0.16, { f: 2100, delay: 0.3, pan: 0.4 }); }
         }
-        const ha = hatAmt(b) * hatV;
+        const ha = hatAmt(b) * hatV, hv = hatVarOf(b);
+        if (s1 && ha > 0 && b >= sec.intro) {
+          // 1: extra open hat late in the bar, 2: soft ride on the beats, 3: offbeat 16th accents
+          if (hv === 1) { const t = T(14); if (S.ok(t)) hat(R, t, 0.07 * ha, { open: true, d: 0.18, pan: 0.3, f: 6500 }); }
+          if (hv === 2) [0, 4, 8, 12].forEach(st => { const t = T(st); if (S.ok(t)) hat(R, t, 0.05 * ha, { open: true, d: 0.45, f: 4800, pan: -0.35, verb: 0.2 }); });
+          if (hv === 3) [3, 7, 11, 15].forEach(st => { const t = T(st); if (S.ok(t)) shaker(R, t, 0.09 * ha, { f: 9000, d: 0.05, pan: 0.5 }); });
+          if (b % 16 === 15) for (let st = 12; st < 16; st++) { const t = T(st) + S.stepD / 2; if (S.ok(t)) hat(R, t, (0.04 + 0.02 * (st - 12)) * ha, { pan: 0.25, f: 6500 }); }
+        }
         for (let s = 0; s < 16; s++) {
           const t = T(s, rD); if (!S.ok(t)) continue;
           if (S.flavour === 3) {
@@ -647,7 +663,7 @@
             if (S.flavour === 2 && rD() < 0.3) continue;
             if (ha <= 0) continue;
             // Style 1: a quiet, wide shaker on every 16th adds the steady top end of the genre
-            if (s1) shaker(R, t + 0.004, (s % 2 ? 0.07 : 0.05) * ha, { pan: s % 4 < 2 ? -0.55 : 0.55, f: 8500, d: 0.09 });
+            if (s1) shaker(R, t + 0.004, (s % 2 ? 0.1 : 0.07) * ha, { pan: s % 4 < 2 ? -0.55 : 0.55, f: 8500, d: 0.09 });
             if (s % 4 === 2 && b >= sec.intro) hat(R, t, (S.flavour === 1 ? 0.13 : 0.11) * ha, { open: true, d: s1 ? 0.24 : 0.16, pan: s1 ? -0.25 : 0, f: s1 ? 6500 : undefined });
             else hat(R, t, (s % 2 ? 0.06 : 0.09) * ha, { pan: s1 ? (s % 2 ? 0.35 : 0.2) : 0.15, d: s1 ? 0.06 : undefined, f: s1 ? 6500 : undefined });
           }
@@ -657,16 +673,16 @@
 
       // bass
       if (on.bass && bd && softBreak && b >= sec.intro && b % 2 === 0) {
-        const t = T(0); if (S.ok(t)) bass(R, t, rootNote(S, ch, 28), 2 * S.barD * 0.95, 0.3, { type: 'sub', dec: 1.5, sus: 0.6, rel: 0.4 });
+        const t = T(0); if (S.ok(t)) bass(R, t, rootNote(S, ch, 28), 2 * S.barD * 0.95, 0.2, { type: 'sub', dec: 1.5, sus: 0.6, rel: 0.4 });
       }
       if (on.bass && !bd && b >= sec.intro) {
         const root = rootNote(S, ch, s1 ? 28 : 31);
         for (let s = 0; s < 16; s++) {
           const t = T(s, rB); if (!S.ok(t)) continue;
           const cut = S.flavour === 2 ? 1100 : s1 ? 420 : 700;
-          if (bassMode === 'roll' && s % 4 !== 0) bass(R, t, root + (s === 15 && b % 2 ? 7 : 0), S.stepD * 0.85, s % 4 === 2 ? 0.42 : 0.26, { type: 'roll', cut, sub: s1 ? 1.1 : 0, saw: s1 ? 0.22 : 0 });
-          if (bassMode === 'off' && s % 4 === 2) bass(R, t, root + (s === 14 && b % 2 ? 12 : 0), S.stepD * 1.6, 0.45, { type: 'roll', cut, q: 6, sub: s1 ? 1.1 : 0, saw: s1 ? 0.22 : 0 });
-          if (bassMode === 'gallop' && (s % 4 === 2 || s % 4 === 3)) bass(R, t, root + (s === 11 ? 12 : 0), S.stepD * 0.8, s % 4 === 2 ? 0.42 : 0.32, { type: 'roll', cut: s1 ? 520 : 900, sub: s1 ? 1.1 : 0, saw: s1 ? 0.22 : 0 });
+          if (bassMode === 'roll' && s % 4 !== 0) bass(R, t, root + (s === 15 && b % 2 ? 7 : 0), S.stepD * 0.85, s % 4 === 2 ? 0.42 : 0.26, { type: 'roll', cut, sub: s1 ? 1.25 : 0, saw: s1 ? 0.14 : 0 });
+          if (bassMode === 'off' && s % 4 === 2) bass(R, t, root + (s === 14 && b % 2 ? 12 : 0), S.stepD * 1.6, 0.45, { type: 'roll', cut, q: 6, sub: s1 ? 1.25 : 0, saw: s1 ? 0.14 : 0 });
+          if (bassMode === 'gallop' && (s % 4 === 2 || s % 4 === 3)) bass(R, t, root + (s === 11 ? 12 : 0), S.stepD * 0.8, s % 4 === 2 ? 0.42 : 0.32, { type: 'roll', cut: s1 ? 520 : 900, sub: s1 ? 1.25 : 0, saw: s1 ? 0.14 : 0 });
           if (bassMode === 'poly' && polyBass[s] != null && s % 4 !== 0) bass(R, t, root + polyBass[s], S.stepD * 1.2, 0.3 + rB() * 0.15, { type: 'roll', cut: 520, drift: 10 });
         }
       }
@@ -694,11 +710,18 @@
       if (on.melody && S.flavour !== 2 && b >= arpIn) {
         const tones = chordNotes(S, ch, 60); const all = tones.concat(tones.map(x => x + 12));
         for (let s = 0; s < 16; s++) {
-          const gi = b * 16 + s, idx = arp[gi % arp.length]; if (idx < 0) continue;
+          const secN = Math.floor((b - arpIn) / 16), pat = s1 && S.flavour === 1 ? arpBank[(arpStart + secN) % arpBank.length] : arp;
+          const gi = b * 16 + s, idx = pat[gi % pat.length]; if (idx < 0) continue;
           const t = T(s, rM); if (!S.ok(t)) continue;
           const cut = (bd ? 700 + 900 * (b - br[0]) / Math.max(1, br[1] - br[0]) : 900 + 2600 * prog01) * (s1 ? 1.4 : 1);
-          pluck(R, t, all[idx % all.length], (s % 4 === 0 ? 0.13 : 0.09) * (S.flavour === 3 ? 0.7 + rM() * 0.5 : 1), { cut, d: S.flavour === 3 ? 0.35 : 0.22, drift: S.flavour === 3 ? 10 : 0, pan: ((gi % 3) - 1) * (s1 ? 0.5 : 0.3), delay: 0.35 });
+          pluck(R, t, all[idx % all.length] + (s1 && secN % 2 === 1 ? 12 : 0), (s % 4 === 0 ? 0.13 : 0.09) * (S.flavour === 3 ? 0.7 + rM() * 0.5 : 1), { cut, d: S.flavour === 3 ? 0.35 : 0.22, drift: S.flavour === 3 ? 10 : 0, pan: ((gi % 3) - 1) * (s1 ? 0.5 : 0.3), delay: 0.35 });
         }
+      }
+      if (on.melody && s1 && b >= topIn && (b - topIn) % 8 === 0 && Math.floor((b - topIn) / 8) % 3 !== 2) {
+        playMelody(S, mel, b, 'minor', topBase, chordAt, (bar, step, m, len) => {
+          if (S.inBreak(bar) || bar >= B - 2) return;
+          const t = S.T(bar, step); if (S.ok(t)) pluck(R, t, m, 0.075, { cut: 5200, d: Math.min(0.45, len * S.stepD), pan: step % 8 < 4 ? -0.3 : 0.3, delay: 0.4 });
+        });
       }
       if (on.melody && S.flavour === 2 && b >= leadIn && (b - leadIn) % 8 === 0) {
         playMelody(S, mel, b, 'minor', 60 + S.key + (S.key < 5 ? 12 : 0), chordAt, (bar, step, m, len) => {
