@@ -24,6 +24,10 @@
  *                            D1 database) that the other AI demos also log
  *                            to. Called by assistant-widget.js only after a
  *                            real answer comes back -- not on every attempt.
+ * - POST /api/music-usage   records one Generate or download press on /music/
+ *                            in the same demo_executions table (demo_name
+ *                            "music-generator"; feature generate,
+ *                            download-mp3 or download-wav).
  * - GET  /api/ai-messages-count  total "Ask about Patrick" messages sent,
  *                            counted from the same demo_executions rows.
  * - GET  /api/embeddings-count   total embeddings backing the assistant's
@@ -82,6 +86,9 @@ export default {
     }
     if (url.pathname === "/api/assistant-usage" && request.method === "POST") {
       return handleAssistantUsage(request, env);
+    }
+    if (url.pathname === "/api/music-usage" && request.method === "POST") {
+      return handleMusicUsage(request, env);
     }
     if (url.pathname === "/api/ai-messages-count" && request.method === "GET") {
       return handleAiMessagesCount(env);
@@ -439,6 +446,29 @@ async function handleAssistantUsage(request, env) {
     console.error("assistant-usage error:", err.message);
     // Never fail loudly for a usage-logging call -- the widget doesn't (and
     // shouldn't) act on this response either way.
+    return Response.json({ ok: false }, { status: 500 });
+  }
+}
+
+// Fire-and-forget usage log for the /music/ generator: one row per Generate
+// or download press, in the shared demo_executions table. The feature name
+// must be one of a fixed list, so the browser can't write anything else.
+const MUSIC_FEATURES = new Set(["generate", "download-mp3", "download-wav"]);
+async function handleMusicUsage(request, env) {
+  try {
+    const body = await request.text();
+    const feature = new URLSearchParams(body).get("f") || "";
+    if (!MUSIC_FEATURES.has(feature)) return Response.json({ ok: false }, { status: 400 });
+    const ip = request.headers.get("CF-Connecting-IP") || "0.0.0.0";
+    const ua = request.headers.get("User-Agent") || "";
+    const { hash } = await dailyVisitorHash(ip, ua, env.VISITOR_HASH_SALT);
+    await env.TEXT_ANALYSIS_DB.prepare(
+      `INSERT INTO demo_executions (demo_name, feature_name, executed_at, client_hash)
+       VALUES (?, ?, ?, ?)`
+    ).bind("music-generator", feature, new Date().toISOString(), hash).run();
+    return Response.json({ ok: true });
+  } catch (err) {
+    console.error("music-usage error:", err.message);
     return Response.json({ ok: false }, { status: 500 });
   }
 }
