@@ -117,7 +117,7 @@ footer p{margin:0 0 8px;max-width:70ch}
       <div class="chips styles" id="styles"></div>
     </div>
     <div class="card full" id="flavourCard" hidden>
-      <h2>Flavour</h2>
+      <h2>Character</h2>
       <div class="chips" id="flavours"></div>
     </div>
     <div class="card">
@@ -161,11 +161,11 @@ footer p{margin:0 0 8px;max-width:70ch}
   const E = window.MusicEngine;
   const $ = id => document.getElementById(id);
   const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
-  const FLAV = { 1: 'Style 1', 2: 'Style 2', 3: 'Style 3' };
+  const FLAV = E.FLAVOUR_LABELS;
   const fmt = s => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
 
   // settings, remembered per viewer
-  let st = { style: E.styles[0].id, flavour: 1, bpm: {}, key: {}, length: 60, seed: 1, layers: {}, brk: { mode: 'auto', at: 20, bars: 4 } };
+  let st = { style: E.styles[0].id, flavour: 4, bpm: {}, key: {}, length: 60, seed: 1, layers: {}, brk: { mode: 'auto', at: 20, bars: 4 } };
   try { const saved = JSON.parse(localStorage.getItem('music-gen') || 'null'); if (saved && E.styles.some(s => s.id === saved.style)) { st = Object.assign(st, saved); st.brk = Object.assign({ mode: 'auto', at: 20, bars: 4 }, saved.brk); } } catch (e) {}
   const save = () => { try { localStorage.setItem('music-gen', JSON.stringify(st)); } catch (e) {} };
   const cur = () => E.styles.find(s => s.id === st.style);
@@ -183,7 +183,7 @@ footer p{margin:0 0 8px;max-width:70ch}
     $('styles').innerHTML = ['Electronic', 'Acoustic'].map(gr => `<p class="group">${gr}</p><div class="style-grid${gr === 'Acoustic' ? ' two' : ' five'}">` +
       E.styles.filter(x => x.group === gr).map(x => `<button type="button" class="style-btn" data-style="${x.id}" aria-pressed="${x.id === s.id}">${x.label}<small>${x.blurb}</small></button>`).join('') + '</div>').join('');
     $('flavourCard').hidden = !s.flavours;
-    $('flavours').innerHTML = [1, 2, 3].map(f => `<button type="button" data-flavour="${f}" aria-pressed="${st.flavour === f}">${FLAV[f]}</button>`).join('');
+    $('flavours').innerHTML = [4, 1, 2, 3].map(f => `<button type="button" data-flavour="${f}" aria-pressed="${st.flavour === f}">${FLAV[f]}</button>`).join('');
     $('layers').innerHTML = s.layers.map(l => `<button type="button" data-layer="${l.id}" aria-pressed="${isOn(l)}">${l.label}</button>`).join('');
     $('bpmRow').hidden = !s.tempo;
     const b = $('bpm'); b.min = s.bpm[0]; b.max = s.bpm[2]; b.value = bpmOf(s); $('bpmOut').textContent = b.value + ' BPM';
@@ -344,7 +344,7 @@ footer p{margin:0 0 8px;max-width:70ch}
   if (inClaude) { $('wav').hidden = true; window.claude.use('downloads').then(d => { dl = d; if (!d) $('mp3').hidden = true; }, () => { $('mp3').hidden = true; }); }
   const fileName = ext => {
     const r = rendered, s = E.styles.find(x => x.id === r.style);
-    return ['koorevaar', s.label.toLowerCase().replace(/\s+/g, '-'), r.flavour ? 'style' + r.flavour : '', r.bpm + 'bpm', E.KEYS[r.key] + (s.scale === 'major' ? '' : 'm'), 'v' + r.seed].filter(Boolean).join('-').replace('#', 's') + '.' + ext;
+    return ['koorevaar', s.label.toLowerCase().replace(/\s+/g, '-'), r.flavour ? FLAV[r.flavour].toLowerCase().replace(/ and /g, '-').replace(/\s+/g, '-') : '', r.bpm + 'bpm', E.KEYS[r.key] + (s.scale === 'major' ? '' : 'm'), 'v' + r.seed].filter(Boolean).join('-').replace('#', 's') + '.' + ext;
   };
   async function deliver(blob, name) {
     if (inClaude) {

@@ -569,6 +569,7 @@
 
   /* ---------- styles ---------- */
   const FLAVOURS = {
+    4: { progs: [[[0, 'm7'], [8, 'maj7'], [3, 'maj7'], [10, 'add9']], [[0, 'm9'], [5, 'm7'], [8, 'maj7'], [10, 'add9']], [[3, 'maj7'], [10, 'add9'], [0, 'm7'], [8, 'maj7']], [[0, 'm7'], [10, 'add9'], [8, 'maj7'], [7, 'm7']]], padModes: ['sustain', 'pulse', 'swell'], padSounds: ['saw', 'warm', 'strings', 'glass', 'hollow', 'choir', 'organ'], bpc: 4, swing: 0.04, hum: 0.003, drift: 2, sat: 0.3, lp: 16000, duck: 0.45, verbTime: 3.2, verbWet: 0.3, delayWet: 0.25, delayFb: 0.42, padDet: 12, padCut: [600, 2400], padV: 0.042 },
     1: { progs: [[[0, 'm9'], [8, 'maj7'], [3, 'maj9'], [10, 'add9']], [[0, 'm7'], [5, 'm9'], [8, 'maj7'], [7, 'm7']], [[0, 'm9'], [0, 'm9'], [10, 'add9'], [8, 'maj7']], [[0, 'm7'], [3, 'maj7'], [10, 'sus2'], [5, 'm7']]], padModes: ['sustain', 'pulse', 'sustain', 'swell'], padSounds: ['saw', 'warm', 'strings', 'glass', 'hollow', 'choir'],
       // uplifting: start on or lean on the major chords (III, VI, VII) of the minor key
       brightProgs: [[[3, 'maj9'], [10, 'add9'], [8, 'maj7'], [10, 'sus2']], [[8, 'maj9'], [3, 'add9'], [10, 'add9'], [5, 'm9']], [[0, 'm9'], [8, 'maj9'], [3, 'add9'], [10, 'add9']], [[3, 'add9'], [8, 'maj7'], [0, 'm9'], [10, 'add9']]],
@@ -616,7 +617,7 @@
     const rP = rnd(S.seed, 'padsound'), padSound = pick(rP, Fl.padSounds), padAir = rP() < 0.35;
     const padMode = pick(rC, Fl.padModes), padWave = pick(rC, ['sawtooth', 'sawtooth', 'triangle']), padLo = pick(rC, [52, 55, 58]);
     const padCut = lerp(Fl.padCut[0], Fl.padCut[1], 0.35 + rC() * 0.5), padIn = pick(rC, [0, 0, sec.intro]);
-    const bassMode = S.flavour === 1 ? pick(rB, ['roll', 'roll', 'off', 'gallop']) : S.flavour === 2 ? pick(rB, ['off', 'off', 'roll']) : 'poly';
+    const bassMode = S.flavour === 1 ? pick(rB, ['roll', 'roll', 'off', 'gallop']) : S.flavour === 2 ? pick(rB, ['off', 'off', 'roll']) : S.flavour === 3 ? 'poly' : pick(rB, ['roll', 'off']);
     const h = r => (r() - 0.5) * 2 * Fl.hum;
     // Style 1 on longer tracks: hi-hats fade in after a kick-and-bass intro and fade out before the end.
     const s1 = S.flavour === 1, deep = S.flavour !== 2, hatFade = s1 && B >= 32;
@@ -1109,13 +1110,13 @@
       rig: S => ({ verbTime: 2.6, verbWet: 0.35, delayTime: S.beat * 0.75, delayWet: 0.05, delayFb: 0.2, lp: 16000 })
     }
   };
-  const FLAVOUR_LABELS = { 1: 'Deep and hypnotic', 2: 'Melodic and hazy', 3: 'Loose and organic' };
+  const FLAVOUR_LABELS = { 4: 'Neutral', 1: 'Deep and uplifting', 2: 'Melodic and hazy', 3: 'Loose and organic' };
 
   function render(opts, onProgress) {
     const st = STYLES[opts.style];
     if (!st) return Promise.reject(new Error('Unknown style ' + opts.style));
     const L = clamp(+opts.length || 60, 5, 300);
-    const flavour = st.flavours ? clamp(+opts.flavour || 1, 1, 3) : 0, Fl = flavour ? FLAVOURS[flavour] : {};
+    const flavour = st.flavours ? clamp(+opts.flavour || 4, 1, 4) : 0, Fl = flavour ? FLAVOURS[flavour] : {};
     const bpm = clamp(+opts.bpm || (st.flavourBpm && st.flavourBpm[flavour]) || st.bpm[1], 40, 200);
     const Ctx = root.OfflineAudioContext || root.webkitOfflineAudioContext;
     const c = new Ctx(2, Math.ceil(L * SR), SR);
