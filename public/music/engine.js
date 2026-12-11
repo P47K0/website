@@ -1181,9 +1181,9 @@
   const STYLES = {
     progressive: {
       label: 'Progressive house', blurb: 'Rolling bass, wide pads, a long build and a drop.',
-      bpm: [116, 120, 132], flavourBpm: { 2: 128 }, key: 9, scale: 'minor', flavours: true, play: progressive, autoBreaks: progressiveAutoBreaks,
+      bpm: [116, 120, 132], flavourBpm: { 2: 128 }, flavourLabels: { 1: 'Deep and uplifting' }, key: 9, scale: 'minor', flavours: true, play: progressive, autoBreaks: progressiveAutoBreaks,
       layers: [['drums', 'Drums'], ['bass', 'Bass'], ['chords', 'Pads'], ['melody', 'Arp / lead'], ['extra', 'Risers & FX']],
-      rig: (S, Fl) => ({ sat: [0, 0.8, Fl.sat, 1.0][S.flavour], shelf: S.flavour > 1 ? 6 : 0, lp: [0, Fl.lp, 15000, 16000][S.flavour], verbTime: Fl.verbTime, verbWet: Fl.verbWet, delayTime: S.beat * 0.75, delayWet: Fl.delayWet, delayFb: Fl.delayFb, delayWobble: Fl.delayWobble })
+      rig: (S, Fl) => ({ sat: ({ 1: 0.8, 3: 1.0 })[S.flavour] ?? Fl.sat, shelf: S.flavour === 2 || S.flavour === 3 ? 6 : 0, lp: ({ 2: 15000, 3: 16000 })[S.flavour] ?? Fl.lp, verbTime: Fl.verbTime, verbWet: Fl.verbWet, delayTime: S.beat * 0.75, delayWet: Fl.delayWet, delayFb: Fl.delayFb, delayWobble: Fl.delayWobble })
     },
     lounge: {
       label: 'Lounge house', blurb: 'Warm Rhodes chords, congas and a deep, soft groove.',
@@ -1228,7 +1228,7 @@
       rig: S => ({ verbTime: 2.6, verbWet: 0.35, delayTime: S.beat * 0.75, delayWet: 0.05, delayFb: 0.2, lp: 16000 })
     }
   };
-  const FLAVOUR_LABELS = { 4: 'Neutral', 1: 'Deep and uplifting', 2: 'Melodic and hazy', 3: 'Loose and organic' };
+  const FLAVOUR_LABELS = { 4: 'Neutral', 1: 'Deep and hypnotic', 2: 'Melodic and hazy', 3: 'Loose and organic' };
 
   function render(opts, onProgress) {
     const st = STYLES[opts.style];
@@ -1308,7 +1308,7 @@
   const api = {
     KEYS, FLAVOUR_LABELS, render, toWav,
     // Electronic styles first, then the acoustic ones.
-    styles: ['progressive', 'lounge', 'minimal', 'acid', 'lofi', 'pop', 'bossa', 'piano'].filter(id => STYLES[id]).map(id => ({ flavourBpm: STYLES[id].flavourBpm || null, group: id === 'bossa' || id === 'piano' ? 'Acoustic' : 'Electronic', id, label: STYLES[id].label, blurb: STYLES[id].blurb, bpm: STYLES[id].bpm.slice(), key: STYLES[id].key, scale: STYLES[id].scale, flavours: STYLES[id].flavours, tempo: STYLES[id].tempo !== false, breaks: !!STYLES[id].autoBreaks, layers: STYLES[id].layers.map(l => ({ id: l[0], label: l[1], on: l[2] !== false })) }))
+    styles: ['progressive', 'lounge', 'minimal', 'acid', 'lofi', 'pop', 'bossa', 'piano'].filter(id => STYLES[id]).map(id => ({ flavourBpm: STYLES[id].flavourBpm || null, flavourLabels: Object.assign({}, FLAVOUR_LABELS, STYLES[id].flavourLabels), group: id === 'bossa' || id === 'piano' ? 'Acoustic' : 'Electronic', id, label: STYLES[id].label, blurb: STYLES[id].blurb, bpm: STYLES[id].bpm.slice(), key: STYLES[id].key, scale: STYLES[id].scale, flavours: STYLES[id].flavours, tempo: STYLES[id].tempo !== false, breaks: !!STYLES[id].autoBreaks, layers: STYLES[id].layers.map(l => ({ id: l[0], label: l[1], on: l[2] !== false })) }))
   };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.MusicEngine = api;

@@ -195,7 +195,7 @@ footer p{margin:0 0 8px;max-width:70ch}
     $('styles').innerHTML = ['Electronic', 'Acoustic'].map(gr => `<p class="group">${gr}</p><div class="style-grid ${({ 2: 'two', 5: 'five', 6: 'six' })[E.styles.filter(x => x.group === gr).length] || ''}">` +
       E.styles.filter(x => x.group === gr).map(x => `<button type="button" class="style-btn" data-style="${x.id}" aria-pressed="${x.id === s.id}">${x.label}<small>${x.blurb}</small></button>`).join('') + '</div>').join('');
     $('flavourCard').hidden = !s.flavours;
-    $('flavours').innerHTML = [4, 1, 2, 3].map(f => `<button type="button" data-flavour="${f}" aria-pressed="${st.flavour === f}">${FLAV[f]}</button>`).join('');
+    $('flavours').innerHTML = [4, 1, 2, 3].map(f => `<button type="button" data-flavour="${f}" aria-pressed="${st.flavour === f}">${s.flavourLabels[f]}</button>`).join('');
     $('layers').innerHTML = s.layers.map(l => `<button type="button" data-layer="${l.id}" aria-pressed="${isOn(l)}">${l.label}</button>`).join('');
     $('bpmRow').hidden = !s.tempo;
     const b = $('bpm'); b.min = s.bpm[0]; b.max = s.bpm[2]; b.value = bpmOf(s); $('bpmOut').textContent = b.value + ' BPM';
@@ -259,7 +259,7 @@ footer p{margin:0 0 8px;max-width:70ch}
   function showInfo() {
     const r = rendered, s = E.styles.find(x => x.id === r.style);
     $('info').classList.remove('stale');
-    $('info').innerHTML = `<b>${s.label}${r.flavour ? ' · ' + FLAV[r.flavour] : ''}</b> · ${r.bpm} BPM · ${keyName(r.key, s)} · ${fmt(r.length)} · variation ${r.seed}${r.break.mode === 'at' ? ' · break at ' + fmtS(r.break.at) : ''}`;
+    $('info').innerHTML = `<b>${s.label}${r.flavour ? ' · ' + s.flavourLabels[r.flavour] : ''}</b> · ${r.bpm} BPM · ${keyName(r.key, s)} · ${fmt(r.length)} · variation ${r.seed}${r.break.mode === 'at' ? ' · break at ' + fmtS(r.break.at) : ''}`;
   }
   // Usage count (no personal data): one beacon per Generate or download press.
   const track = f => { try { navigator.sendBeacon && navigator.sendBeacon('/api/music-usage', new URLSearchParams({ f })); } catch (e) {} };
@@ -358,7 +358,7 @@ footer p{margin:0 0 8px;max-width:70ch}
   if (inClaude) { $('wav').hidden = true; window.claude.use('downloads').then(d => { dl = d; if (!d) $('mp3').hidden = true; }, () => { $('mp3').hidden = true; }); }
   const fileName = ext => {
     const r = rendered, s = E.styles.find(x => x.id === r.style);
-    return ['koorevaar', s.label.toLowerCase().replace(/\s+/g, '-'), r.flavour ? FLAV[r.flavour].toLowerCase().replace(/ and /g, '-').replace(/\s+/g, '-') : '', r.bpm + 'bpm', E.KEYS[r.key] + (s.scale === 'major' ? '' : 'm'), 'v' + r.seed].filter(Boolean).join('-').replace('#', 's') + '.' + ext;
+    return ['koorevaar', s.label.toLowerCase().replace(/\s+/g, '-'), r.flavour ? s.flavourLabels[r.flavour].toLowerCase().replace(/ and /g, '-').replace(/\s+/g, '-') : '', r.bpm + 'bpm', E.KEYS[r.key] + (s.scale === 'major' ? '' : 'm'), 'v' + r.seed].filter(Boolean).join('-').replace('#', 's') + '.' + ext;
   };
   async function deliver(blob, name) {
     if (inClaude) {
@@ -405,9 +405,9 @@ footer p{margin:0 0 8px;max-width:70ch}
     if (!buffer || busy) return;
     const btn = $('mp3'); btn.disabled = true; btn.textContent = 'Encoding…';
     try {
-      const blob = await encodeMp3(progress);
-      progress(1);
-      await deliver(blob, fileName('mp3'));
+      const name = fileName('mp3'), blob = await encodeMp3(x => { if (!busy) progress(x); });
+      if (!busy) progress(1);
+      await deliver(blob, name);
     } catch (e) {
       $('info').textContent = 'MP3 encoding failed. Try the WAV download.';
     } finally { progress(1); btn.disabled = false; btn.textContent = 'Download MP3'; }
@@ -419,7 +419,7 @@ footer p{margin:0 0 8px;max-width:70ch}
   $('share').addEventListener('click', async () => {
     if (!buffer || busy) return;
     const btn = $('share');
-    const share = blob => navigator.share({ files: [new File([blob], fileName('mp3'), { type: 'audio/mpeg' })], title: 'Music from koorevaar.com/music' });
+    const name = fileName('mp3'), share = blob => navigator.share({ files: [new File([blob], name, { type: 'audio/mpeg' })], title: 'Music from koorevaar.com/music' });
     // The share sheet only opens right after a tap: share at once when the MP3 is ready.
     if (mp3 && mp3.buf === buffer && mp3.blob) {
       track('share');
@@ -428,7 +428,7 @@ footer p{margin:0 0 8px;max-width:70ch}
     }
     btn.disabled = true; btn.textContent = 'Preparing…';
     try {
-      const blob = await encodeMp3(progress); progress(1);
+      const blob = await encodeMp3(x => { if (!busy) progress(x); }); if (!busy) progress(1);
       track('share');
       try { await share(blob); } catch (e) {
         if (e && e.name === 'NotAllowedError') { btn.textContent = 'Ready: tap Share'; btn.disabled = false; return; } // tap expired while encoding
