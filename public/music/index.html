@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Music generator</title>
-<meta name="claude:search" content="A browser music generator: pick a style such as progressive house or bossa nova, set tempo, key, length and which instruments play, then generate, listen and download the track as WAV or MP3. Dark page with a large waveform player above the controls. Every sound is synthesized in code, no samples, free to use.">
+<meta name="claude:search" content="A browser music generator: pick a style such as electronic music or bossa nova, set tempo, key, length and which instruments play, then generate, listen and download the track as WAV or MP3. Dark page with a large waveform player above the controls. Every sound is synthesized in code, no samples, free to use.">
 <meta name="description" content="Make a royalty-free background track in your browser: pick a style, set tempo, key and length, listen and download. Composed and synthesized in code, no samples.">
 <link rel="canonical" href="https://www.koorevaar.com/music/">
 <meta property="og:title" content="Music generator">
@@ -155,6 +155,7 @@ footer p{margin:0 0 8px;max-width:70ch}
   const bpmOf = s => (s.tempo && st.bpm[s.id]) || s.bpm[1];
   const fmtS = x => Math.floor(x / 60) + ':' + (x % 60).toFixed(1).padStart(4, '0');
   const keyOf = s => st.key[s.id] != null ? st.key[s.id] : s.key;
+  const isOn = l => st.layers[l.id] != null ? st.layers[l.id] : l.on;
   const keyName = (k, s) => NAMES[k] + (s.scale === 'major' ? ' major' : ' minor');
 
   let buffer = null, rendered = null, actx = null, src = null, startAt = 0, offset = 0, raf = 0, busy = false;
@@ -165,7 +166,7 @@ footer p{margin:0 0 8px;max-width:70ch}
     $('styles').innerHTML = E.styles.map(x => `<button type="button" class="style-btn" data-style="${x.id}" aria-pressed="${x.id === s.id}">${x.label}<small>${x.blurb}</small></button>`).join('');
     $('flavourCard').hidden = !s.flavours;
     $('flavours').innerHTML = [1, 2, 3].map(f => `<button type="button" data-flavour="${f}" aria-pressed="${st.flavour === f}">${FLAV[f]}</button>`).join('');
-    $('layers').innerHTML = s.layers.map(l => `<button type="button" data-layer="${l.id}" aria-pressed="${st.layers[l.id] !== false}">${l.label}</button>`).join('');
+    $('layers').innerHTML = s.layers.map(l => `<button type="button" data-layer="${l.id}" aria-pressed="${isOn(l)}">${l.label}</button>`).join('');
     $('bpmRow').hidden = !s.tempo;
     const b = $('bpm'); b.min = s.bpm[0]; b.max = s.bpm[2]; b.value = bpmOf(s); $('bpmOut').textContent = b.value + ' BPM';
     $('len').value = st.length; $('lenOut').textContent = fmt(st.length);
@@ -188,7 +189,7 @@ footer p{margin:0 0 8px;max-width:70ch}
   }
   function settings() {
     const s = cur(), k = st.brk;
-    return { style: s.id, flavour: s.flavours ? st.flavour : 0, bpm: bpmOf(s), key: keyOf(s), length: st.length, seed: st.seed, layers: Object.assign({}, st.layers),
+    return { style: s.id, flavour: s.flavours ? st.flavour : 0, bpm: bpmOf(s), key: keyOf(s), length: st.length, seed: st.seed, layers: Object.fromEntries(s.layers.map(l => [l.id, isOn(l)])),
       break: k.mode === 'at' ? { mode: 'at', at: k.at, bars: k.bars } : { mode: k.mode } };
   }
   function markStale() {
@@ -204,9 +205,9 @@ footer p{margin:0 0 8px;max-width:70ch}
   $('flavours').addEventListener('click', e => { const b = e.target.closest('[data-flavour]'); if (!b) return; st.flavour = +b.dataset.flavour; drawControls(); save(); });
   $('layers').addEventListener('click', e => {
     const b = e.target.closest('[data-layer]'); if (!b) return;
-    const id = b.dataset.layer, on = st.layers[id] === false;
+    const id = b.dataset.layer, l = cur().layers.find(x => x.id === id), on = !isOn(l);
     st.layers[id] = on; b.setAttribute('aria-pressed', on);
-    if (cur().layers.every(l => st.layers[l.id] === false)) { st.layers[id] = true; b.setAttribute('aria-pressed', true); }
+    if (!cur().layers.some(isOn)) { st.layers[id] = true; b.setAttribute('aria-pressed', true); }
     changed();
   });
   $('bpm').addEventListener('input', e => { st.bpm[st.style] = +e.target.value; $('bpmOut').textContent = e.target.value + ' BPM'; drawBreak(); changed(); });

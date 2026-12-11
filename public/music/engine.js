@@ -319,20 +319,22 @@
     oscs.forEach(s => { s.start(t); s.stop(end + 0.05); });
   }
 
-  // Karplus-Strong plucked string with a fractional-delay allpass for correct tuning.
+  // Karplus-Strong plucked string: the buffer starts as the shape of a plucked string,
+  // a 3-tap loop filter darkens it like nylon, and an allpass keeps it in tune.
   function ksBuf(R, m) {
     if (R.ks[m]) return R.ks[m];
-    const f = mtof(m), N = SR / f, p = Math.floor(N - 0.6), d = N - p - 0.5, cf = (1 - d) / (1 + d);
+    const f = mtof(m), N = SR / f, p = Math.floor(N - 1.1), d = N - p - 1, cf = (1 - d) / (1 + d);
     const len = Math.floor(SR * 2.4), y = new Float32Array(len), r = mulberry(1000 + m);
-    const ex = new Float32Array(p); let lp = 0;
-    for (let i = 0; i < p; i++) { lp += 0.42 * ((r() * 2 - 1) - lp); ex[i] = lp; } // soft, nylon-like excitation
-    const pp = Math.max(1, Math.floor(p * 0.18));
-    for (let i = p - 1; i >= pp; i--) ex[i] -= ex[i - pp] * 0.8; // pluck position
-    const damp = 0.9968 - Math.max(0, m - 60) * 0.0004;
+    const ex = new Float32Array(p), pk = Math.max(1, Math.floor(p * 0.16));
+    let mean = 0, lp = 0;
+    for (let i = 0; i < p; i++) { lp += 0.6 * ((r() * 2 - 1) - lp); ex[i] = (i < pk ? i / pk : (p - i) / (p - pk)) + 0.25 * lp; mean += ex[i]; }
+    mean /= p; for (let i = 0; i < p; i++) ex[i] -= mean;
+    // loss per period, set so the note fades about 10 dB/s (low strings) to 24 dB/s (high strings)
+    const damp = Math.pow(10, -(10 + Math.max(0, m - 40) * 0.4) / (20 * f));
     let apIn = 0, apOut = 0, peak = 0;
     for (let n = 0; n < len; n++) {
-      const a = n - p >= 0 ? y[n - p] : 0, b = n - p - 1 >= 0 ? y[n - p - 1] : 0;
-      const l = 0.5 * (a + b) * damp, ap = cf * l + apIn - cf * apOut;
+      const a = n - p >= 0 ? y[n - p] : 0, b = n - p - 1 >= 0 ? y[n - p - 1] : 0, e = n - p - 2 >= 0 ? y[n - p - 2] : 0;
+      const l = (0.25 * a + 0.5 * b + 0.25 * e) * damp, ap = cf * l + apIn - cf * apOut;
       apIn = l; apOut = ap;
       y[n] = (n < p ? ex[n] : 0) + ap;
       const ab = Math.abs(y[n]); if (ab > peak) peak = ab;
@@ -345,17 +347,51 @@
     o = o || {};
     const c = R.ctx;
     if (!R.gtr) {
-      R.gtr = F(c, 'lowpass', 3400, 0.5);
-      const body = F(c, 'peaking', 190, 1.2); body.gain.value = 3;
-      R.gtr.connect(body);
-      out(R, body, R.music, { pan: -0.18, verb: 0.22 });
+      // guitar body: low air and wood resonances, soft top end
+      R.gtr = F(c, 'lowpass', 4800, 0.5);
+      const air = F(c, 'peaking', 105, 2); air.gain.value = 5;
+      const wood = F(c, 'peaking', 225, 1.4); wood.gain.value = 3;
+      const top = F(c, 'highshelf', 3000); top.gain.value = -4;
+      chain(R.gtr, air, wood, top);
+      END = 1e9; out(R, top, R.music, { pan: -0.18, verb: 0.22 });
     }
     const s = c.createBufferSource(), g = G(c, 0), end = t + Math.min(dur, 2.3);
     s.buffer = ksBuf(R, m);
-    g.gain.setValueAtTime(v, t); g.gain.setValueAtTime(v, end); g.gain.linearRampToValueAtTime(0, end + 0.07);
+    if (o.cents) s.playbackRate.value = Math.pow(2, o.cents / 1200);
+    g.gain.setValueAtTime(v, t); g.gain.setValueAtTime(v, end); g.gain.setTargetAtTime(0, end, 0.025);
     chain(s, g, R.gtr);
-    R.live.push([end + 0.12, g]);
-    s.start(t); s.stop(end + 0.1);
+    // fingertip / nail click
+    const n = noiseSrc(R, t, 0.01), bp = F(c, 'bandpass', 2800, 0.8), ng = G(c, 0);
+    perc(ng.gain, t, v * 0.12, 0.0005, 0.006);
+    chain(n, bp, ng, R.gtr);
+    R.live.push([end + 0.2, g, ng]);
+    s.start(t); s.stop(end + 0.18);
+  }
+  // Piano from string partials: slightly stretched overtones, two detuned strings,
+  // higher partials fade first, a hammer thump, and a damper at note end.
+  function piano(R, t, m, dur, v, o) {
+    o = o || {};
+    const c = R.ctx, f = mtof(m), end = t + Math.min(dur, 5), g = G(c, 0);
+    END = end + 0.25;
+    g.gain.setValueAtTime(v, t); g.gain.setValueAtTime(v, end); g.gain.setTargetAtTime(0, end, 0.05);
+    const lp = F(c, 'lowpass', Math.min(9000, f * 7 + 1200), 0.5);
+    const base = clamp(4.5 - (m - 40) * 0.06, 0.7, 4.5), inh = 0.0003;
+    for (let k = 1; k <= 6; k++) {
+      const fk = f * k * Math.sqrt(1 + inh * k * k), amp = 0.6 / Math.pow(k, 1.25), dk = base / Math.pow(k, 0.7);
+      [0, k <= 2 ? 1.8 : null].forEach(cents => {
+        if (cents == null) return;
+        const os = O(c, 'sine', fk), pg = G(c, 0);
+        os.detune.value = cents;
+        pg.gain.setValueAtTime(0, t); pg.gain.linearRampToValueAtTime(amp * (cents ? 0.5 : 1), t + 0.004);
+        pg.gain.exponentialRampToValueAtTime(0.0001, t + 0.004 + dk);
+        chain(os, pg, lp); os.start(t); os.stop(Math.min(t + 0.01 + dk, end + 0.3));
+      });
+    }
+    const n = noiseSrc(R, t, 0.02), nb = F(c, 'lowpass', 2500, 0.7), ng = G(c, 0);
+    perc(ng.gain, t, v * 0.25, 0.001, 0.012);
+    chain(n, nb, ng, lp);
+    lp.connect(g);
+    out(R, g, R.music, { pan: o.pan == null ? 0.12 : o.pan, verb: o.verb == null ? 0.3 : o.verb });
   }
 
   /* ---------- effects ---------- */
@@ -387,6 +423,11 @@
   function chordNotes(S, ch, lo, dropRoot) {
     const pc = (S.key + ch[0]) % 12, base = lo + (((pc - lo) % 12) + 12) % 12;
     return Q[ch[1]].filter(i => !dropRoot || i % 12 !== 0).map(i => base + i);
+  }
+  function guitarVoicing(S, ch) {
+    const v = chordNotes(S, ch, 52, true).slice(0, 4).sort((a, b) => a - b);
+    if (v.length >= 3) v[v.length - 2] -= 12; // drop-2: wider, like a guitar chord shape
+    return v.sort((a, b) => a - b);
   }
   function rootNote(S, ch, lo) { const pc = (S.key + ch[0]) % 12; return lo + (((pc - lo) % 12) + 12) % 12; }
   function makePhrase(r, density) {
@@ -577,15 +618,26 @@
 
     return function (b) {
       const ch = chordAt(b), T = (s, r, a) => S.T(b, s) + (r ? h(r, a) : 0);
-      // guitar comping, upper chord tones (the thumb plays the root)
+      // guitar comping: spread (drop-2) voicing without the root (the thumb plays it),
+      // a quick downstroke on the beat and a lighter upstroke off the beat
+      const pat = b % 2 ? compB : compA;
       if (on.chords) {
-        const notes = chordNotes(S, ch, 55, true).slice(0, 4);
-        const pat = b % 2 ? compB : compA;
+        const notes = guitarVoicing(S, ch);
         pat.forEach((s, i) => {
           const t = T(s, rC, 0.006); if (!S.ok(t)) return;
           const next = pat[i + 1] != null ? pat[i + 1] : 16, dur = (next - s) * S.stepD * 0.92;
-          const v = (s === 0 ? 0.2 : 0.15) * (0.85 + rC() * 0.3);
-          notes.forEach((m, k) => guitar(R, t + k * 0.007, m, dur, v * (k === notes.length - 1 ? 1.1 : 1)));
+          const down = s % 4 === 0, spread = 0.008 + rC() * 0.01, v = (s === 0 ? 0.2 : 0.15) * (0.85 + rC() * 0.3) * (down ? 1 : 0.82);
+          (down ? notes : notes.slice().reverse()).forEach((m, k) => guitar(R, t + k * spread, m, dur - k * spread, v * (0.85 + rC() * 0.25), { cents: (rC() - 0.5) * 6 }));
+        });
+      }
+      // piano: sparse longer chords next to the guitar, or the full rhythm on its own
+      if (on.keys) {
+        const notes = chordNotes(S, ch, 53, true).slice(0, 4), hits = on.chords ? [[0, 6], [6, 10]] : pat.map((s, i) => [s, (pat[i + 1] != null ? pat[i + 1] : 16) - s]);
+        hits.forEach(([s, len]) => {
+          if (on.chords && s === 6 && rC() < 0.4) return;
+          const t = T(s, rC, 0.008); if (!S.ok(t)) return;
+          const v = (on.chords ? 0.075 : 0.095) * (s === 0 ? 1 : 0.85) * (0.9 + rC() * 0.2);
+          notes.forEach((m, k) => piano(R, t + k * 0.004, m, len * S.stepD * 0.95, v * (k === notes.length - 1 ? 1.15 : 1)));
         });
       }
       // thumb bass: root, fifth, fifth, pickup
@@ -619,7 +671,7 @@
   /* ---------- catalogue ---------- */
   const STYLES = {
     progressive: {
-      label: 'Progressive house', blurb: 'Rolling bass, wide pads, a long build and a drop.',
+      label: 'Electronic music', blurb: 'Driving house groove, wide pads, builds and drops.',
       bpm: [116, 122, 130], key: 9, scale: 'minor', flavours: true, play: progressive, autoBreaks: houseAutoBreaks,
       layers: [['drums', 'Drums'], ['bass', 'Bass'], ['chords', 'Pads'], ['melody', 'Arp / lead'], ['extra', 'Risers & FX']],
       rig: (S, Fl) => ({ sat: Fl.sat, lp: Fl.lp, verbTime: Fl.verbTime, verbWet: Fl.verbWet, delayTime: S.beat * 0.75, delayWet: Fl.delayWet, delayFb: Fl.delayFb, delayWobble: Fl.delayWobble })
@@ -627,7 +679,7 @@
     bossa: {
       label: 'Bossa nova', blurb: 'Nylon guitar, soft brushes and a flute line.', tempo: false,
       bpm: [100, 128, 150], key: 2, scale: 'major', flavours: false, play: bossa, swing: 0,
-      layers: [['drums', 'Percussion'], ['bass', 'Thumb bass'], ['chords', 'Guitar'], ['melody', 'Flute'], ['extra', 'Soft strings']],
+      layers: [['drums', 'Percussion'], ['bass', 'Thumb bass'], ['chords', 'Guitar'], ['keys', 'Piano', false], ['melody', 'Flute'], ['extra', 'Soft strings']],
       rig: S => ({ verbTime: 1.8, verbWet: 0.22, delayTime: S.beat * 0.75, delayWet: 0.12, delayFb: 0.25, lp: 16000 })
     }
   };
@@ -643,7 +695,7 @@
     const c = new Ctx(2, Math.ceil(L * SR), SR);
     const beat = 60 / bpm, stepD = beat / 4, barD = beat * 4;
     const swing = st.swing != null ? st.swing : (Fl.swing || 0);
-    const layers = Object.assign({ drums: true, bass: true, chords: true, melody: true, extra: true }, opts.layers || {});
+    const layers = {}; st.layers.forEach(l => { layers[l[0]] = l[2] !== false; }); Object.assign(layers, opts.layers || {});
     // A break at a set time: shift the whole track so a bar starts exactly then
     // (the track may begin partway into its first bar).
     const bi = opts.break || {}, brk = { mode: bi.mode === 'none' || bi.mode === 'at' ? bi.mode : 'auto', bars: [2, 4, 8].includes(+bi.bars) ? +bi.bars : 4 };
@@ -710,7 +762,7 @@
 
   const api = {
     KEYS, FLAVOUR_LABELS, render, toWav,
-    styles: Object.keys(STYLES).map(id => ({ id, label: STYLES[id].label, blurb: STYLES[id].blurb, bpm: STYLES[id].bpm.slice(), key: STYLES[id].key, scale: STYLES[id].scale, flavours: STYLES[id].flavours, tempo: STYLES[id].tempo !== false, layers: STYLES[id].layers.map(l => ({ id: l[0], label: l[1] })) }))
+    styles: Object.keys(STYLES).map(id => ({ id, label: STYLES[id].label, blurb: STYLES[id].blurb, bpm: STYLES[id].bpm.slice(), key: STYLES[id].key, scale: STYLES[id].scale, flavours: STYLES[id].flavours, tempo: STYLES[id].tempo !== false, layers: STYLES[id].layers.map(l => ({ id: l[0], label: l[1], on: l[2] !== false })) }))
   };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.MusicEngine = api;
