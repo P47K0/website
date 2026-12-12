@@ -580,14 +580,42 @@
     for (let d = 0; d < 4; d++) { if (pcs.includes(((m + d) % 12 + 12) % 12)) return m + d; if (pcs.includes(((m - d) % 12 + 12) % 12)) return m - d; }
     return m;
   }
+  // A scale note that clashes with the chord under it sounds like a wrong note. Two cases:
+  // a semitone from a chord tone that is outside the scale (C over A7, which has C#): take the chord's note;
+  // held a semitone above a chord tone (F over C, C over G7): move down onto the chord tone.
+  function fitToChord(S, scale, m, ch, held) {
+    const pcs = Q[ch[1]].map(i => (S.key + ch[0] + i) % 12), pc = ((m % 12) + 12) % 12;
+    if (pcs.includes(pc)) return m;
+    const inScale = q => SCALE[scale].includes(((q - S.key) % 12 + 12) % 12);
+    for (const d of [-1, 1]) { const q = (pc + d + 12) % 12; if (pcs.includes(q) && !inScale(q)) return m + d; }
+    if (held && pcs.includes((pc + 11) % 12)) return m - 1;
+    return m;
+  }
   // Plays an 8-bar melody block per call site; calls fn(bar, step, midi, lenSteps).
   function playMelody(S, mel, startBar, scale, base, chordAt, fn) {
     for (let i = 0; i < 4; i++) mel[i].forEach(n => {
       const bar = startBar + i * 2 + Math.floor(n.s / 16), step = n.s % 16;
       let m = degMidi(S, scale, n.deg, base);
       if (step % 8 === 0) m = snapToChord(S, m, chordAt(bar));
-      fn(bar, step, m, n.len);
+      const fit = fitToChord(S, scale, m, chordAt(bar), n.len >= 2);
+      fn(bar, step, fit, n.len);
     });
+  }
+
+  // Form A A B A in 8-bar blocks, from the bar the melody enters (melIn). B has its own progression
+  // (another one from the style's list) and its own melody. Every block starts on its progression's
+  // first chord; the bars before melIn lead into it. The melody rests every n-th block, never in B.
+  function form(S, progs, prog, bpc, melIn) {
+    const r = rnd(S.seed, 'form'), others = progs.filter(p => p !== prog);
+    const progB = others.length ? pick(r, others) : prog, restEvery = pick(r, [3, 4, 6]);
+    const block = b => Math.floor((b - melIn) / 8), isB = b => b >= melIn && block(b) % 4 === 2;
+    const chordAt = b => {
+      const p = isB(b) ? progB : prog, rel = b >= melIn ? (b - melIn) % 8 : b - melIn;
+      const n = p.length, i = Math.floor(rel / bpc);
+      return p[((i % n) + n) % n];
+    };
+    const melRest = b => !isB(b) && block(b) % restEvery === restEvery - 1;
+    return { chordAt, isB, melRest, density: pick(r, [0.75, 1, 1, 1.25]), regUp: r() < 0.35 };
   }
 
   /* ---------- styles ---------- */
@@ -775,27 +803,42 @@
     }
   }
 
+  const BOSSA_PROGS = [
+    [[2, 'm7'], [7, 'dom7'], [0, 'maj7'], [9, 'dom7b9']],
+    [[0, 'maj7'], [9, 'm7'], [2, 'm7'], [7, 'dom9']],
+    [[0, 'maj7'], [0, 'maj6'], [2, 'm7'], [7, 'dom7b9']],
+    [[4, 'm7'], [9, 'dom7'], [2, 'm7'], [7, 'dom7']],
+    [[0, 'maj7'], [5, 'dom9'], [4, 'm7'], [9, 'dom7b9']],
+    [[5, 'maj7'], [4, 'm7'], [2, 'm7'], [7, 'dom9']],
+    [[0, 'maj7'], [2, 'dom9'], [2, 'm7'], [7, 'dom7']],
+    [[2, 'm7'], [7, 'dom9'], [4, 'm7'], [9, 'dom7b9']],
+    [[0, 'maj9'], [10, 'dom9'], [0, 'maj9'], [10, 'dom9']],
+    [[9, 'm7'], [2, 'm7'], [4, 'dom7b9'], [9, 'm6']] // minor: the relative minor of the key
+  ];
+  // Guitar comping, [even bar, odd bar] steps; thumb bass [step, interval, velocity]; cross-stick clave per bar pair.
+  const BOSSA_COMP = [[[0, 3, 6, 10, 12], [2, 6, 10, 13]], [[0, 3, 6, 8, 11, 14], [0, 3, 6, 10, 13]], [[0, 6, 10], [2, 6, 8, 12]], [[0, 3, 7, 10, 12, 14], [2, 4, 7, 10, 13]]];
+  const BOSSA_BASS = [[[0, 0, 0.32], [6, 7, 0.22], [8, 7, 0.28], [14, 0, 0.2]], [[0, 0, 0.32], [8, 7, 0.28]], [[0, 0, 0.32], [6, 7, 0.2], [8, 0, 0.26], [14, 7, 0.2]], [[0, 0, 0.32], [3, 0, 0.15], [8, 7, 0.28], [11, 7, 0.15]]];
+  const BOSSA_CLAVE = [[[0, 6, 12], [4, 10]], [[4, 10], [0, 6, 12]], [[0, 6, 12], [2, 8, 12]], [[6, 12], [4, 10]]];
+
   function bossa(R, S) {
     const on = S.on, rD = rnd(S.seed, 'drums'), rC = rnd(S.seed, 'chords'), rM = rnd(S.seed, 'melody'), rX = rnd(S.seed, 'extra');
-    const prog = pick(rC, [
-      [[2, 'm7'], [7, 'dom7'], [0, 'maj7'], [9, 'dom7b9']],
-      [[0, 'maj7'], [9, 'm7'], [2, 'm7'], [7, 'dom9']],
-      [[0, 'maj7'], [0, 'maj6'], [2, 'm7'], [7, 'dom7b9']],
-      [[4, 'm7'], [9, 'dom7'], [2, 'm7'], [7, 'dom7']]
-    ]);
-    const chordAt = b => prog[b % prog.length];
+    // the variation picks the progression and the arrangement; the form gives the B section its own chords
+    const rV = rnd(S.seed, 'arrange'), prog = pick(rC, BOSSA_PROGS), bpc = pick(rV, [1, 1, 2]);
+    const comp = pick(rV, BOSSA_COMP), bassLine = pick(rV, BOSSA_BASS), clave = pick(rV, BOSSA_CLAVE);
+    const shakerStep = pick(rV, [1, 1, 2, 0]), leadVoice = pick(rV, ['flute', 'flute', 'guitar', 'piano']);
     const B = S.B;
     const h = (r, a) => (r() - 0.5) * 2 * (a || 0.005);
-    const compA = [0, 3, 6, 10, 12], compB = [2, 6, 10, 13];
     const melIn = B >= 12 ? 4 : B >= 6 ? 2 : 0, drumIn = B >= 8 ? 2 : 0;
-    const mel = melody8(rM, 0.8), melBase = 60 + S.key + (S.key < 6 ? 12 : 0);
+    const F = form(S, BOSSA_PROGS, prog, bpc, melIn), chordAt = F.chordAt;
+    const melA = melody8(rM, 0.8 * F.density), melB = melody8(rnd(S.seed, 'melodyB'), 0.8 * F.density);
+    const melBase = 60 + S.key + (S.key < 6 ? 12 : 0) - (leadVoice === 'flute' ? 0 : 12) + (F.regUp && S.key < 4 ? 12 : 0);
     const padSound = pick(rnd(S.seed, 'padsound'), ['strings', 'warm', 'choir', 'organ']);
 
     return function (b) {
       const ch = chordAt(b), T = (s, r, a) => S.T(b, s) + (r ? h(r, a) : 0);
       // guitar comping: spread (drop-2) voicing without the root (the thumb plays it),
       // a quick downstroke on the beat and a lighter upstroke off the beat
-      const pat = b % 2 ? compB : compA;
+      const pat = comp[b % 2];
       if (on.chords) {
         const notes = guitarVoicing(S, ch);
         pat.forEach((s, i) => {
@@ -815,25 +858,30 @@
           notes.forEach((m, k) => piano(R, t + k * 0.004, m, len * S.stepD * 0.95, v * (k === notes.length - 1 ? 1.15 : 1)));
         });
       }
-      // thumb bass: root, fifth, fifth, pickup
+      // thumb bass
       if (on.bass && !S.inBreak(b)) {
         const root = rootNote(S, ch, 40);
-        [[0, 0, 0.32], [6, 7, 0.22], [8, 7, 0.28], [14, 0, 0.2]].forEach(([s, iv, v]) => {
+        bassLine.forEach(([s, iv, v], i) => {
           const t = T(s, rC, 0.004); if (!S.ok(t)) return;
-          guitar(R, t, root + iv - (root + iv > 50 ? 12 : 0), (s === 6 ? 2 : 6) * S.stepD * 0.9, v);
+          const next = bassLine[i + 1] ? bassLine[i + 1][0] : 16;
+          guitar(R, t, root + iv - (root + iv > 50 ? 12 : 0), Math.min(6, next - s) * S.stepD * 0.9, v);
         });
       }
       // brushes / shaker, cross-stick clave, soft kick
       if (on.drums && b >= drumIn && !S.inBreak(b)) {
-        for (let s = 0; s < 16; s++) { const t = T(s, rD, 0.004); if (S.ok(t)) shaker(R, t, s % 4 === 0 ? 0.07 : s % 2 ? 0.035 : 0.05, { f: 5200, d: 0.07, pan: 0.3 }); }
-        (b % 2 ? [4, 10] : [0, 6, 12]).forEach(s => { const t = T(s, rD); if (S.ok(t)) rim(R, t, 0.2, { f: 1650, pan: -0.25 }); });
+        if (shakerStep) for (let s = 0; s < 16; s += shakerStep) { const t = T(s, rD, 0.004); if (S.ok(t)) shaker(R, t, s % 4 === 0 ? 0.07 : s % 2 ? 0.035 : 0.05, { f: 5200, d: 0.07, pan: 0.3 }); }
+        clave[b % 2].forEach(s => { const t = T(s, rD); if (S.ok(t)) rim(R, t, 0.2, { f: 1650, pan: -0.25 }); });
         [0, 8].forEach(s => { const t = T(s, rD); if (S.ok(t)) kick(R, t, 0.4, { f0: 110, f1: 55, len: 0.3, clickV: 0.05 }); });
         if (rD() < 0.4) { const t = T(6, rD); if (S.ok(t)) kick(R, t, 0.22, { f0: 110, f1: 55, len: 0.25, clickV: 0.03 }); }
       }
-      // flute melody: 8-bar blocks, rest every third block
-      if (on.melody && b >= melIn && (b - melIn) % 8 === 0 && Math.floor((b - melIn) / 8) % 3 !== 2) {
-        playMelody(S, mel, b, 'major', melBase, chordAt, (bar, step, m, len) => {
-          const t = S.T(bar, step) + h(rM, 0.008); if (S.ok(t)) lead(R, t, m, len * S.stepD * 0.92, 0.11, { kind: 'flute', pan: 0.2, delay: 0.12, verb: 0.3 });
+      // melody in 8-bar blocks (A A B A), flute, nylon guitar or piano
+      if (on.melody && b >= melIn && (b - melIn) % 8 === 0 && !F.melRest(b)) {
+        playMelody(S, F.isB(b) ? melB : melA, b, 'major', melBase, chordAt, (bar, step, m, len) => {
+          const t = S.T(bar, step) + h(rM, 0.008); if (!S.ok(t)) return;
+          const d = len * S.stepD * 0.92;
+          if (leadVoice === 'flute') lead(R, t, m, d, 0.11, { kind: 'flute', pan: 0.2, delay: 0.12, verb: 0.3 });
+          else if (leadVoice === 'guitar') guitar(R, t, m, Math.max(d, 0.4), 0.22, { cents: (rM() - 0.5) * 4 });
+          else piano(R, t, m, d, 0.1);
         });
       }
       // soft string pad
@@ -847,7 +895,10 @@
     [[0, 'm9'], [5, 'dom9']],
     [[0, 'm9'], [3, 'maj9'], [5, 'm9'], [7, 'm7']],
     [[0, 'm9'], [10, 'maj9'], [8, 'maj7'], [7, 'm7']],
-    [[5, 'm9'], [0, 'm9'], [3, 'maj9'], [10, 'add9']]
+    [[5, 'm9'], [0, 'm9'], [3, 'maj9'], [10, 'add9']],
+    [[0, 'm9'], [8, 'maj9'], [10, 'dom9'], [0, 'm9']],
+    [[3, 'maj9'], [5, 'm9'], [8, 'maj9'], [7, 'm7']],
+    [[0, 'm9'], [0, 'm9'], [5, 'dom9'], [5, 'dom9']]
   ];
   // Rhodes stab rhythms: [step, length in steps]
   const STABS = [[[0, 3], [6, 2], [10, 3]], [[2, 2], [7, 3], [12, 2]], [[3, 2], [6, 2], [11, 4]], [[0, 2], [3, 2], [8, 3], [14, 2]]];
@@ -855,7 +906,7 @@
   function lounge(R, S) {
     const Fl = S.fl, sec = houseSections(S), B = sec.B, on = S.on;
     const rD = rnd(S.seed, 'drums'), rB = rnd(S.seed, 'bass'), rC = rnd(S.seed, 'chords'), rM = rnd(S.seed, 'melody'), rX = rnd(S.seed, 'fx');
-    const prog = pick(rC, LOUNGE_PROGS), bpc = 2, chordAt = b => prog[Math.floor(b / bpc) % prog.length];
+    const prog = pick(rC, LOUNGE_PROGS), bpc = 2;
     const stabA = pick(rC, STABS), stabB = pick(rC, STABS), lo = pick(rC, [55, 57, 60]);
     const h = r => (r() - 0.5) * 2 * Fl.hum;
     const bassPat = [];
@@ -865,7 +916,9 @@
     }
     if (!bassPat.length) bassPat.push([2, 0, 2]);
     const congaPat = []; for (let s = 0; s < 16; s++) congaPat.push(rD() < (s % 2 ? 0.2 : 0.32) ? pick(rD, [200, 260, 340]) : 0);
-    const mel = melody8(rM, 0.45), melIn = Math.max(sec.intro, Math.floor(B * 0.35 / 2) * 2);
+    const melIn = Math.max(sec.intro, Math.floor(B * 0.35 / 2) * 2);
+    const F = form(S, LOUNGE_PROGS, prog, bpc, melIn), chordAt = F.chordAt;
+    const melA = melody8(rM, 0.45 * F.density), melB = melody8(rnd(S.seed, 'melodyB'), 0.45 * F.density);
     const padSound = pick(rnd(S.seed, 'padsound'), ['warm', 'strings', 'choir', 'glass', 'organ', 'saw']);
 
     return function (b) {
@@ -897,7 +950,7 @@
         });
       }
       if (on.melody && b >= melIn && (b - melIn) % 8 === 0) {
-        playMelody(S, mel, b, 'dorian', 60 + S.key + (S.key < 5 ? 12 : 0), chordAt, (bar, step, m, len) => {
+        playMelody(S, F.isB(b) ? melB : melA, b, 'dorian', 60 + S.key + (S.key < 5 ? 12 : 0), chordAt, (bar, step, m, len) => {
           if (S.inBreak(bar) && step > 8) return;
           const t = S.T(bar, step) + h(rM); if (S.ok(t)) vibe(R, t, m, len * S.stepD, 0.09);
         });
@@ -1084,16 +1137,24 @@
   function lofi(R, S) {
     const on = S.on, B = S.B;
     const rD = rnd(S.seed, 'drums'), rB = rnd(S.seed, 'bass'), rC = rnd(S.seed, 'chords'), rM = rnd(S.seed, 'melody');
-    const prog = pick(rC, [
+    const progs = [
       [[0, 'maj7'], [9, 'm7'], [2, 'm7'], [7, 'dom9']],
       [[2, 'm9'], [7, 'dom9'], [0, 'maj9'], [0, 'maj9']],
       [[5, 'maj7'], [4, 'm7'], [2, 'm7'], [0, 'maj7']],
-      [[0, 'maj9'], [5, 'maj9']]
-    ]);
-    const chordAt = b => prog[b % prog.length];
+      [[0, 'maj9'], [5, 'maj9']],
+      [[9, 'm9'], [2, 'm9'], [7, 'dom9'], [0, 'maj9']],
+      [[5, 'maj9'], [7, 'dom9'], [4, 'm7'], [9, 'm9']],
+      [[2, 'm9'], [4, 'm7'], [5, 'maj9'], [7, 'dom9']],
+      [[0, 'maj9'], [4, 'm7'], [9, 'm9'], [5, 'maj9']]
+    ];
+    const prog = pick(rC, progs), bpc = pick(rnd(S.seed, 'arrange'), [1, 1, 2]);
     const kicks = pick(rD, [[0, 10], [0, 7, 10], [0, 3, 10], [0, 8, 10]]);
-    const bassPat = pick(rB, [[[0, 0, 6], [10, 0, 4]], [[0, 0, 4], [7, 7, 2], [10, 0, 4]], [[0, 0, 3], [3, 12, 2], [10, 7, 4]]]);
-    const second = rC() < 0.5, mel = melody8(rM, 0.5), melIn = B >= 12 ? 4 : B >= 6 ? 2 : 0;
+    const bassPat = pick(rB, [[[0, 0, 6], [10, 0, 4]], [[0, 0, 4], [7, 7, 2], [10, 0, 4]], [[0, 0, 3], [3, 12, 2], [10, 7, 4]], [[0, 0, 8], [8, 7, 6], [14, 12, 2]]]);
+    // electric piano rhythm: held, held plus a push, or a laid-back off-beat comp
+    const keysPat = pick(rC, [[[0, 15]], [[0, 10], [10, 6]], [[0, 6], [7, 9]], [[3, 5], [10, 6]]]);
+    const melIn = B >= 12 ? 4 : B >= 6 ? 2 : 0;
+    const F = form(S, progs, prog, bpc, melIn), chordAt = F.chordAt;
+    const melA = melody8(rM, 0.5 * F.density), melB = melody8(rnd(S.seed, 'melodyB'), 0.5 * F.density);
     const loose = r => (r() - 0.5) * 0.016;
 
     return function (b) {
@@ -1115,14 +1176,14 @@
       }
       if (on.chords) {
         const notes = chordNotes(S, ch, 55, true).slice(0, 4);
-        const hits = second && rC() < 0.6 ? [[0, 10], [10, 6]] : [[0, 15]];
+        const hits = keysPat.length > 1 && rC() < 0.25 ? [[0, 15]] : keysPat;
         hits.forEach(([s, len]) => {
           const t = T(s, rC); if (!S.ok(t)) return;
           notes.forEach((m, k) => epiano(R, t + k * 0.012, m, len * S.stepD, s ? 0.045 : 0.06, { drift: 10, pan: (k - 1.5) * 0.1 }));
         });
       }
-      if (on.melody && b >= melIn && (b - melIn) % 8 === 0 && Math.floor((b - melIn) / 8) % 3 !== 2) {
-        playMelody(S, mel, b, 'major', 60 + S.key + (S.key < 5 ? 12 : 0), chordAt, (bar, step, m, len) => {
+      if (on.melody && b >= melIn && (b - melIn) % 8 === 0 && !F.melRest(b)) {
+        playMelody(S, F.isB(b) ? melB : melA, b, 'major', 60 + S.key + (S.key < 5 ? 12 : 0), chordAt, (bar, step, m, len) => {
           if (S.inBreak(bar)) return;
           const t = S.T(bar, step) + loose(rM); if (S.ok(t)) lead(R, t, m, len * S.stepD * 0.9, 0.06, { kind: 'flute', pan: 0.2, verb: 0.35, delay: 0.15 });
         });
@@ -1133,11 +1194,20 @@
   function pop(R, S) {
     const on = S.on, B = S.B;
     const rD = rnd(S.seed, 'drums'), rC = rnd(S.seed, 'chords'), rM = rnd(S.seed, 'melody');
-    const prog = pick(rC, [[[0, 'maj'], [7, 'maj'], [9, 'min'], [5, 'maj']], [[9, 'min'], [5, 'maj'], [0, 'maj'], [7, 'maj']], [[0, 'maj'], [9, 'min'], [5, 'maj'], [7, 'maj']], [[5, 'maj'], [7, 'maj'], [4, 'min'], [9, 'min']]]);
-    const chordAt = b => prog[b % prog.length];
-    const pianoPat = pick(rC, [[0, 4, 8, 12], [0, 3, 6, 8, 11, 14], [0, 6, 8, 14], [0, 2, 4, 6, 8, 10, 12, 14]]);
-    const kicks = pick(rD, [[0, 8], [0, 8, 10], [0, 6, 8]]);
-    const mel = melody8(rM, 0.85), intro = B >= 12 ? 2 : 0, melIn = B >= 16 ? 4 : B >= 8 ? 2 : 0;
+    const progs = [
+      [[0, 'maj'], [7, 'maj'], [9, 'min'], [5, 'maj']], [[9, 'min'], [5, 'maj'], [0, 'maj'], [7, 'maj']],
+      [[0, 'maj'], [9, 'min'], [5, 'maj'], [7, 'maj']], [[5, 'maj'], [7, 'maj'], [4, 'min'], [9, 'min']],
+      [[0, 'maj'], [5, 'maj'], [9, 'min'], [7, 'maj']], [[2, 'min'], [5, 'maj'], [0, 'maj'], [7, 'maj']],
+      [[9, 'min'], [7, 'maj'], [5, 'maj'], [7, 'maj']], [[0, 'maj'], [4, 'min'], [5, 'maj'], [7, 'sus2']]
+    ];
+    const rV = rnd(S.seed, 'arrange'), prog = pick(rC, progs), bpc = pick(rV, [1, 1, 2]);
+    const pianoPat = pick(rC, [[0, 4, 8, 12], [0, 3, 6, 8, 11, 14], [0, 6, 8, 14], [0, 2, 4, 6, 8, 10, 12, 14], [0, 3, 6, 10, 12]]);
+    const kicks = pick(rD, [[0, 8], [0, 8, 10], [0, 6, 8], [0, 3, 8, 10]]);
+    // bass: eighths, offbeat octaves, or root-fifth quarters
+    const bassMode = pick(rV, ['eighths', 'eighths', 'octaves', 'quarters']), openHat = pick(rV, [14, 14, 6, 2]);
+    const intro = B >= 12 ? 2 : 0, melIn = B >= 16 ? 4 : B >= 8 ? 2 : 0;
+    const F = form(S, progs, prog, bpc, melIn), chordAt = F.chordAt;
+    const melA = melody8(rM, 0.85 * F.density), melB = melody8(rnd(S.seed, 'melodyB'), 0.85 * F.density);
     const padSound = pick(rnd(S.seed, 'padsound'), ['saw', 'warm', 'strings', 'glass', 'hollow']);
 
     return function (b) {
@@ -1145,12 +1215,18 @@
       if (on.drums && !bd && b >= intro) {
         kicks.forEach(s => { const t = T(s); if (S.ok(t)) kick(R, t, 0.9); });
         [4, 12].forEach(s => { const t = T(s); if (S.ok(t)) { snare(R, t, 0.3); clap(R, t, 0.18, { verb: 0.15 }); } });
-        for (let s = 0; s < 16; s += 2) { const t = T(s); if (S.ok(t)) hat(R, t, s % 4 === 0 ? 0.07 : 0.05, { open: s === 14 && b % 2 === 1, d: s === 14 && b % 2 === 1 ? 0.15 : 0.035, pan: 0.2 }); }
+        for (let s = 0; s < 16; s += 2) { const t = T(s), op = s === openHat && b % 2 === 1; if (S.ok(t)) hat(R, t, s % 4 === 0 ? 0.07 : 0.05, { open: op, d: op ? 0.15 : 0.035, pan: 0.2 }); }
         if (b % 8 === 7) for (let s = 12; s < 16; s++) { const t = T(s); if (S.ok(t)) snare(R, t, 0.12 + (s - 12) * 0.05); }
       }
       if (on.bass && !bd && b >= intro) {
         const root = rootNote(S, ch, 33);
-        for (let s = 0; s < 16; s += 2) { const t = T(s); if (S.ok(t)) bass(R, t, root + ((s === 6 || s === 14) && b % 2 ? 12 : 0), S.stepD * 1.6, 0.38, { type: 'roll', cut: 1400, q: 2, sus: 0.6 }); }
+        const o = { type: 'roll', cut: 1400, q: 2, sus: 0.6 };
+        if (bassMode === 'quarters') [0, 4, 8, 12].forEach(s => { const t = T(s); if (S.ok(t)) bass(R, t, root + (s === 8 ? 7 : 0), S.stepD * 3.2, 0.4, o); });
+        else for (let s = 0; s < 16; s += 2) {
+          const t = T(s); if (!S.ok(t)) continue;
+          const up = bassMode === 'octaves' ? s % 4 === 2 : (s === 6 || s === 14) && b % 2;
+          bass(R, t, root + (up ? 12 : 0), S.stepD * 1.6, 0.38, o);
+        }
       }
       if (on.chords) {
         const notes = chordNotes(S, ch, 55);
@@ -1161,8 +1237,8 @@
         });
         const t = T(0); if (S.ok(t)) piano(R, t, rootNote(S, ch, 43), 16 * S.stepD, 0.07, { partials: 5 });
       }
-      if (on.melody && b >= melIn && (b - melIn) % 8 === 0 && Math.floor((b - melIn) / 8) % 3 !== 2) {
-        playMelody(S, mel, b, 'major', 60 + S.key + (S.key < 5 ? 12 : 0), chordAt, (bar, step, m, len) => {
+      if (on.melody && b >= melIn && (b - melIn) % 8 === 0 && !F.melRest(b)) {
+        playMelody(S, F.isB(b) ? melB : melA, b, 'major', 60 + S.key + (S.key < 5 ? 12 : 0) + (F.regUp && S.key < 3 ? 12 : 0), chordAt, (bar, step, m, len) => {
           const t = S.T(bar, step); if (S.ok(t)) pluck(R, t, m, 0.1, { wave: 'triangle', cut: 3500, d: Math.min(0.6, len * S.stepD + 0.1), delay: 0.2, verb: 0.25, pan: 0.1 });
         });
       }
@@ -1170,13 +1246,31 @@
     };
   }
 
+  const PIANO_PROGS = [
+    [[0, 'maj9'], [7, 'maj'], [9, 'm7'], [5, 'maj7']],
+    [[0, 'maj7'], [4, 'm7'], [5, 'maj7'], [7, 'sus2']],
+    [[9, 'm7'], [5, 'maj7'], [0, 'add9'], [7, 'maj']],
+    [[0, 'add9'], [5, 'add9']],
+    [[5, 'maj7'], [7, 'add9'], [4, 'm7'], [9, 'm7']],
+    [[0, 'maj7'], [2, 'm7'], [4, 'm7'], [5, 'maj7']],
+    [[9, 'm7'], [7, 'add9'], [5, 'maj7'], [7, 'sus2']],
+    [[2, 'm7'], [5, 'maj7'], [0, 'add9'], [0, 'maj7']]
+  ];
+  // Left hand: [step, interval above the root (null = octave or fifth, per bar), length in steps, velocity]
+  const PIANO_BASS = [[[0, 0, 16, 0.09], [8, null, 8, 0.055]], [[0, 0, 16, 0.09]], [[0, 0, 16, 0.09], [6, 7, 10, 0.05], [10, 12, 6, 0.045]], [[0, 0, 16, 0.09], [4, 7, 12, 0.045], [8, 12, 8, 0.05], [12, 7, 4, 0.04]]];
+
   function pianoSolo(R, S) {
     const on = S.on, B = S.B;
-    const rB = rnd(S.seed, 'bass'), rC = rnd(S.seed, 'chords'), rM = rnd(S.seed, 'melody');
-    const prog = pick(rC, [[[0, 'maj9'], [7, 'maj'], [9, 'm7'], [5, 'maj7']], [[0, 'maj7'], [4, 'm7'], [5, 'maj7'], [7, 'sus2']], [[9, 'm7'], [5, 'maj7'], [0, 'add9'], [7, 'maj']], [[0, 'add9'], [5, 'add9']]]);
-    const bpc = pick(rC, [1, 2]), chordAt = b => prog[Math.floor(b / bpc) % prog.length];
+    const rB = rnd(S.seed, 'bass'), rC = rnd(S.seed, 'chords'), rM = rnd(S.seed, 'melody'), rV = rnd(S.seed, 'arrange');
+    const prog = pick(rC, PIANO_PROGS);
+    const bpc = pick(rC, [1, 2]);
     const arp = pick(rC, [[0, 1, 2, 3, 2, 1, 0, 1], [0, 2, 1, 3, 0, 2, 1, 3], [0, 1, 2, 3, 4, 3, 2, 1], [0, 2, 3, 1, 2, 4, 3, 2]]);
-    const mel = melody8(rM, 0.55), melIn = B >= 12 ? 4 : B >= 6 ? 2 : 0;
+    // right hand: flowing eighths, slow arpeggios (quarters), held chords or broken chords (low note, then the rest)
+    const hand = pick(rV, ['eighths', 'eighths', 'slow', 'held', 'broken']), bassPat = pick(rV, PIANO_BASS);
+    const melIn = B >= 12 ? 4 : B >= 6 ? 2 : 0;
+    const F = form(S, PIANO_PROGS, prog, bpc, melIn), chordAt = F.chordAt;
+    const melA = melody8(rM, 0.55 * F.density), melB = melody8(rnd(S.seed, 'melodyB'), 0.55 * F.density);
+    const melBase = 60 + S.key + (S.key < 5 ? 12 : 0) + (F.regUp && S.key < 4 ? 12 : 0);
     const padSound = pick(rnd(S.seed, 'padsound'), ['strings', 'warm', 'choir', 'glass']);
     const rub = r => (r() - 0.5) * 0.016;
 
@@ -1184,15 +1278,21 @@
       const bd = !!S.inBreak(b), ch = chordAt(b), T = (s, r) => S.T(b, s) + (r ? rub(r) : 0);
       if (on.bass && !bd) {
         const root = rootNote(S, ch, 36);
-        let t = T(0, rB); if (S.ok(t)) piano(R, t, root, 16 * S.stepD, 0.09);
-        t = T(8, rB); if (S.ok(t)) piano(R, t, root + pick(rB, [7, 12]), 8 * S.stepD, 0.055);
+        bassPat.forEach(([s, iv, len, v]) => { const t = T(s, rB); if (S.ok(t)) piano(R, t, root + (iv == null ? pick(rB, [7, 12]) : iv), len * S.stepD, v); });
       }
       if (on.chords) {
         const tones = chordNotes(S, ch, 55), all = tones.concat(tones.map(x => x + 12));
-        arp.forEach((idx, i) => { const t = T(i * 2, rC); if (S.ok(t)) piano(R, t, all[idx % all.length], 4 * S.stepD, i === 0 ? 0.055 : 0.042, { partials: 4 }); });
+        if (hand === 'eighths') arp.forEach((idx, i) => { const t = T(i * 2, rC); if (S.ok(t)) piano(R, t, all[idx % all.length], 4 * S.stepD, i === 0 ? 0.055 : 0.042, { partials: 4 }); });
+        else if (hand === 'slow') arp.slice(0, 4).forEach((idx, i) => { const t = T(i * 4, rC); if (S.ok(t)) piano(R, t, all[idx % all.length], 8 * S.stepD, i === 0 ? 0.055 : 0.045, { partials: 4 }); });
+        else if (hand === 'held') { const t = T(0, rC); if (S.ok(t)) tones.slice(0, 4).forEach((m, k) => piano(R, t + k * 0.012, m, 16 * S.stepD, 0.042, { partials: 4 })); }
+        else [0, 6, 8, 14].forEach((s, i) => {
+          const t = T(s, rC); if (!S.ok(t)) return;
+          if (i % 2 === 0) piano(R, t, tones[0], 6 * S.stepD, 0.05, { partials: 4 });
+          else tones.slice(1, 4).forEach((m, k) => piano(R, t + k * 0.006, m, 2 * S.stepD, 0.036, { partials: 4 }));
+        });
       }
-      if (on.melody && b >= melIn && (b - melIn) % 8 === 0 && Math.floor((b - melIn) / 8) % 3 !== 2) {
-        playMelody(S, mel, b, 'major', 60 + S.key + (S.key < 5 ? 12 : 0), chordAt, (bar, step, m, len) => {
+      if (on.melody && b >= melIn && (b - melIn) % 8 === 0 && !F.melRest(b)) {
+        playMelody(S, F.isB(b) ? melB : melA, b, 'major', melBase, chordAt, (bar, step, m, len) => {
           const t = S.T(bar, step) + rub(rM); if (S.ok(t)) piano(R, t, m, len * S.stepD, 0.085);
         });
       }
@@ -1227,9 +1327,9 @@
       rig: S => ({ sat: 0.7, lp: 18000, verbTime: 1.8, verbWet: 0.16, delayTime: S.beat * 0.75, delayWet: 0.2, delayFb: 0.38 })
     },
     bossa: {
-      label: 'Bossa nova', blurb: 'Nylon guitar, soft brushes and a flute line.', tempo: false,
+      label: 'Bossa nova', blurb: 'Nylon guitar, soft brushes and a melody on flute, guitar or piano.', tempo: false,
       bpm: [100, 128, 150], key: 2, scale: 'major', flavours: false, play: bossa, swing: 0,
-      layers: [['drums', 'Percussion'], ['bass', 'Thumb bass'], ['chords', 'Guitar'], ['keys', 'Piano', false], ['melody', 'Flute'], ['extra', 'Soft strings']],
+      layers: [['drums', 'Percussion'], ['bass', 'Thumb bass'], ['chords', 'Guitar'], ['keys', 'Piano', false], ['melody', 'Melody'], ['extra', 'Soft strings']],
       rig: S => ({ verbTime: 1.8, verbWet: 0.22, delayTime: S.beat * 0.75, delayWet: 0.12, delayFb: 0.25, lp: 16000 })
     },
     lofi: {
@@ -1245,9 +1345,9 @@
       rig: S => ({ verbTime: 2, verbWet: 0.22, delayTime: S.beat * 0.5, delayWet: 0.12, delayFb: 0.3, lp: 17000 })
     },
     piano: {
-      label: 'Piano', blurb: 'Solo piano: arpeggios, a gentle melody and soft strings.',
+      label: 'Piano', blurb: 'Solo piano: arpeggios or chords, a gentle melody and soft strings.',
       bpm: [60, 80, 100], key: 7, scale: 'major', flavours: false, play: pianoSolo, swing: 0,
-      layers: [['bass', 'Left hand'], ['chords', 'Arpeggios'], ['melody', 'Melody'], ['extra', 'Soft strings', false]],
+      layers: [['bass', 'Left hand'], ['chords', 'Accompaniment'], ['melody', 'Melody'], ['extra', 'Soft strings', false]],
       rig: S => ({ verbTime: 2.6, verbWet: 0.35, delayTime: S.beat * 0.75, delayWet: 0.05, delayFb: 0.2, lp: 16000 })
     }
   };
