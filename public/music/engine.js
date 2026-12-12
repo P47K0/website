@@ -402,31 +402,54 @@
     R.live.push([end + 0.2, g, ng]);
     s.start(t); s.stop(end + 0.18);
   }
-  // Piano from string partials: slightly stretched overtones, two detuned strings,
-  // higher partials fade first, a hammer thump, and a damper at note end.
+  // Shared "soundboard": gentle wood resonances for every piano note, created once per render.
+  function soundboard(R) {
+    if (R.board) return R.board;
+    const c = R.ctx, inp = G(c, 1);
+    const b1 = c.createBiquadFilter(); b1.type = 'peaking'; b1.frequency.value = 210; b1.Q.value = 1.1; b1.gain.value = 3;
+    const b2 = c.createBiquadFilter(); b2.type = 'peaking'; b2.frequency.value = 520; b2.Q.value = 1.4; b2.gain.value = 2;
+    const b3 = c.createBiquadFilter(); b3.type = 'peaking'; b3.frequency.value = 3100; b3.Q.value = 0.9; b3.gain.value = -2.5;
+    chain(inp, b1, b2, b3, R.music);
+    return (R.board = inp);
+  }
+  // Piano by additive synthesis: stretched overtones, three slightly detuned strings in the low and
+  // middle range, a quick-then-slow decay with the high overtones dying first, a soft hammer knock,
+  // a shared soundboard, and a damper at the end of the note.
   function piano(R, t, m, dur, v, o) {
     o = o || {};
-    const c = R.ctx, f = mtof(m), end = t + Math.min(dur, 5), g = G(c, 0);
-    END = end + 0.25;
-    g.gain.setValueAtTime(v, t); g.gain.setValueAtTime(v, end); g.gain.setTargetAtTime(0, end, 0.05);
-    const lp = F(c, 'lowpass', Math.min(9000, f * 7 + 1200), 0.5);
-    const base = clamp(4.5 - (m - 40) * 0.06, 0.7, 4.5), inh = 0.0003;
-    for (let k = 1; k <= (o.partials || 6); k++) {
-      const fk = f * k * Math.sqrt(1 + inh * k * k), amp = 0.6 / Math.pow(k, 1.25), dk = base / Math.pow(k, 0.7);
-      [0, k <= 2 ? 1.8 : null].forEach(cents => {
-        if (cents == null) return;
-        const os = O(c, 'sine', fk), pg = G(c, 0);
-        os.detune.value = cents;
-        pg.gain.setValueAtTime(0, t); pg.gain.linearRampToValueAtTime(amp * (cents ? 0.5 : 1), t + 0.004);
-        pg.gain.exponentialRampToValueAtTime(0.0001, t + 0.004 + dk);
-        chain(os, pg, lp); os.start(t); os.stop(Math.min(t + 0.01 + dk, end + 0.3));
+    const c = R.ctx, f = mtof(m), end = t + Math.min(dur, 6), g = G(c, 0);
+    END = end + 0.3;
+    g.gain.setValueAtTime(v, t); g.gain.setValueAtTime(v, end); g.gain.setTargetAtTime(0, end, 0.06);
+    const vel = clamp(v / 0.1, 0.3, 1.6);                       // louder notes are brighter
+    const lp = F(c, 'lowpass', Math.min(10000, f * (5 + 3 * vel) + 1400), 0.5);
+    const base = clamp(5.5 - (m - 40) * 0.07, 0.8, 5.5);       // low notes ring longer
+    const inh = 0.00025 + 0.0003 * Math.abs(m - 60) / 36;       // string stiffness: stretched overtones
+    const parts = o.partials || (m < 55 ? 7 : m < 72 ? 6 : 5);
+    const strings = m < 72 ? [-1.6, 0.2, 1.9] : m < 84 ? [-1.1, 1.2] : [0];
+    for (let k = 1; k <= parts; k++) {
+      const fk = f * k * Math.sqrt(1 + inh * k * k);
+      if (fk > 16000) break;
+      const amp = 0.6 / Math.pow(k, 1.35 - 0.25 * (vel - 1)), slow = base / Math.pow(k, 0.9), fast = Math.min(0.35, slow * 0.18);
+      const det = k <= 2 ? strings : [0];
+      det.forEach(cents => {
+        const os = O(c, 'sine', fk), pg = G(c, 0), a = amp / det.length;
+        os.detune.value = cents + (R.nr() - 0.5) * 0.4;
+        // strike, a quick drop (prompt sound), then the long, slow aftersound
+        pg.gain.setValueAtTime(0, t); pg.gain.linearRampToValueAtTime(a, t + 0.003);
+        pg.gain.setTargetAtTime(a * 0.32, t + 0.003, fast / 3);
+        pg.gain.setTargetAtTime(0, t + 0.003 + fast, slow / 4);
+        chain(os, pg, lp); os.start(t); os.stop(Math.min(t + 0.01 + fast + slow * 0.9, end + 0.35));
       });
     }
-    const n = noiseSrc(R, t, 0.02), nb = F(c, 'lowpass', 2500, 0.7), ng = G(c, 0);
-    perc(ng.gain, t, v * 0.25, 0.001, 0.012);
+    // soft hammer knock: a short low thump plus a little felt noise, stronger on loud notes
+    const th = O(c, 'sine', Math.min(260, f * 0.5 + 90)), tg = G(c, 0);
+    perc(tg.gain, t, v * 0.18 * vel, 0.001, 0.03);
+    chain(th, tg, lp); th.start(t); th.stop(t + 0.06);
+    const n = noiseSrc(R, t, 0.03), nb = F(c, 'bandpass', 1400 + 600 * vel, 0.8), ng = G(c, 0);
+    perc(ng.gain, t, v * 0.12 * vel, 0.0008, 0.015);
     chain(n, nb, ng, lp);
     lp.connect(g);
-    out(R, g, R.music, { pan: o.pan == null ? 0.12 : o.pan, verb: o.verb == null ? 0.3 : o.verb });
+    out(R, g, soundboard(R), { pan: o.pan == null ? 0.12 : o.pan, verb: o.verb == null ? 0.3 : o.verb });
   }
 
   // Electric piano (Rhodes-like): a 1:1 FM pair whose brightness fades after the hit,
