@@ -234,7 +234,8 @@ footer p{margin:0 0 8px;max-width:70ch}
   }
   function changed() { save(); markStale(); }
 
-  $('styles').addEventListener('click', e => { const b = e.target.closest('[data-style]'); if (!b) return; st.style = b.dataset.style; save(); drawControls(); });
+  $('styles').addEventListener('click', e => { const b = e.target.closest('[data-style]'); if (!b) return; if (st.style !== b.dataset.style) st.layers = {}; // new style: its default instruments
+    st.style = b.dataset.style; save(); drawControls(); });
   $('flavours').addEventListener('click', e => { const b = e.target.closest('[data-flavour]'); if (!b) return; st.flavour = +b.dataset.flavour; drawControls(); save(); });
   $('layers').addEventListener('click', e => {
     const b = e.target.closest('[data-layer]'); if (!b) return;
