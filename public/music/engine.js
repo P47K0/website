@@ -604,19 +604,23 @@
 
   // Form A A B A in 8-bar blocks, from the bar the melody enters (melIn). B has its own progression
   // (another one from the style's list) and its own melody. Every block starts on its progression's
-  // first chord; the bars before melIn lead into it. The melody rests every n-th block, never in B.
+  // first chord; the bars before melIn lead into it. The melody may rest in the second A of a cycle
+  // (every 1st, 2nd or 3rd cycle, never in the first), so the closing A and B are always heard.
   function form(S, progs, prog, bpc, melIn) {
     const r = rnd(S.seed, 'form'), others = progs.filter(p => p !== prog);
-    const progB = others.length ? pick(r, others) : prog, restEvery = pick(r, [3, 4, 6]);
+    const progB = others.length ? pick(r, others) : prog, restCycle = pick(r, [1, 2, 3]);
     const block = b => Math.floor((b - melIn) / 8), isB = b => b >= melIn && block(b) % 4 === 2;
     const chordAt = b => {
       const p = isB(b) ? progB : prog, rel = b >= melIn ? (b - melIn) % 8 : b - melIn;
       const n = p.length, i = Math.floor(rel / bpc);
       return p[((i % n) + n) % n];
     };
-    const melRest = b => !isB(b) && block(b) % restEvery === restEvery - 1;
+    const melRest = b => { const k = block(b), c = Math.floor(k / 4); return k % 4 === 1 && c >= 1 && c % restCycle === 0; };
     return { chordAt, isB, melRest, density: pick(r, [0.75, 1, 1, 1.25]), regUp: r() < 0.35 };
   }
+  // The higher-register variation: an octave up, but only if the whole melody (base plus up to
+  // 16 semitones) stays at or below the voice's top note.
+  function melLift(F, base, top) { return F.regUp && base + 28 <= top ? base + 12 : base; }
 
   /* ---------- styles ---------- */
   const FLAVOURS = {
@@ -831,7 +835,8 @@
     const melIn = B >= 12 ? 4 : B >= 6 ? 2 : 0, drumIn = B >= 8 ? 2 : 0;
     const F = form(S, BOSSA_PROGS, prog, bpc, melIn), chordAt = F.chordAt;
     const melA = melody8(rM, 0.8 * F.density), melB = melody8(rnd(S.seed, 'melodyB'), 0.8 * F.density);
-    const melBase = 60 + S.key + (S.key < 6 ? 12 : 0) - (leadVoice === 'flute' ? 0 : 12) + (F.regUp && S.key < 4 ? 12 : 0);
+    // flute in the upper octave; guitar and piano leads stay above the comping (base C4..B4)
+    const melBase = leadVoice === 'flute' ? melLift(F, 60 + S.key + (S.key < 6 ? 12 : 0), 96) : melLift(F, 60 + S.key, leadVoice === 'guitar' ? 88 : 91);
     const padSound = pick(rnd(S.seed, 'padsound'), ['strings', 'warm', 'choir', 'organ']);
 
     return function (b) {
@@ -1238,7 +1243,7 @@
         const t = T(0); if (S.ok(t)) piano(R, t, rootNote(S, ch, 43), 16 * S.stepD, 0.07, { partials: 5 });
       }
       if (on.melody && b >= melIn && (b - melIn) % 8 === 0 && !F.melRest(b)) {
-        playMelody(S, F.isB(b) ? melB : melA, b, 'major', 60 + S.key + (S.key < 5 ? 12 : 0) + (F.regUp && S.key < 3 ? 12 : 0), chordAt, (bar, step, m, len) => {
+        playMelody(S, F.isB(b) ? melB : melA, b, 'major', melLift(F, 60 + S.key + (S.key < 5 ? 12 : 0), 96), chordAt, (bar, step, m, len) => {
           const t = S.T(bar, step); if (S.ok(t)) pluck(R, t, m, 0.1, { wave: 'triangle', cut: 3500, d: Math.min(0.6, len * S.stepD + 0.1), delay: 0.2, verb: 0.25, pan: 0.1 });
         });
       }
@@ -1270,7 +1275,7 @@
     const melIn = B >= 12 ? 4 : B >= 6 ? 2 : 0;
     const F = form(S, PIANO_PROGS, prog, bpc, melIn), chordAt = F.chordAt;
     const melA = melody8(rM, 0.55 * F.density), melB = melody8(rnd(S.seed, 'melodyB'), 0.55 * F.density);
-    const melBase = 60 + S.key + (S.key < 5 ? 12 : 0) + (F.regUp && S.key < 4 ? 12 : 0);
+    const melBase = melLift(F, 60 + S.key + (S.key < 5 ? 12 : 0), 96);
     const padSound = pick(rnd(S.seed, 'padsound'), ['strings', 'warm', 'choir', 'glass']);
     const rub = r => (r() - 0.5) * 0.016;
 
