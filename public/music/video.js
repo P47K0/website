@@ -1,0 +1,111 @@
+/* koorevaar.com/music: puts a generated track under a video, entirely in the browser.
+   The video file is never uploaded. The video stream is copied as it is (no re-encoding, so no quality loss and it is
+   fast); only the sound is mixed and encoded again. Uses mediabunny (MPL-2.0, self-hosted next to this file). */
+import { Input, Output, BlobSource, BufferTarget, Mp4OutputFormat, ALL_FORMATS, EncodedVideoPacketSource, AudioBufferSource, AudioBufferSink, EncodedPacketSink, canEncodeAudio } from './mediabunny.min.mjs';
+
+// This is for short videos. iPhone and iPad kill a tab that uses too much memory, so their limits start lower (raise them once tried).
+export const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+export const MAX_SECONDS = IOS ? 300 : 600;
+export const MAX_BYTES = (IOS ? 500 : 1024) * 1024 * 1024;
+const RATE = 48000;
+
+// Reads what is needed to decide whether the file can be used.
+export async function probe(file) {
+  const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+  try {
+    const v = await input.getPrimaryVideoTrack();
+    if (!v) throw new Error('This file has no video.');
+    const a = await input.getPrimaryAudioTrack();
+    const duration = await input.computeDuration();
+    const codec = await v.getCodec();
+    const fmt = new Mp4OutputFormat({ fastStart: 'in-memory' });
+    return { duration, hasAudio: !!a, codec, copyable: fmt.getSupportedVideoCodecs().includes(codec), width: v.displayWidth, height: v.displayHeight };
+  } finally { input.dispose(); }
+}
+
+// Mixes the video's own sound (volume `videoGain`) with the track (volume `musicGain`, repeated when shorter, faded out at the
+// end of the video) in pieces of 30 s, so a long video never needs a whole-length buffer. Yields stereo AudioBuffers in order.
+const SEG = 30;
+async function* mixSegments(aTrack, duration, music, musicGain, videoGain) {
+  const sink = aTrack && videoGain > 0 ? new AudioBufferSink(aTrack) : null;
+  const fadeMusic = Math.abs(music.duration - duration) > 0.2;   // the track has its own fade-out, else fade over 2 s
+  const f = Math.min(2, duration / 4);
+  for (let s0 = 0; s0 < duration; s0 += SEG) {
+    const len = Math.min(SEG, duration - s0), ctx = new OfflineAudioContext(2, Math.round(len * RATE), RATE);
+    // a soft limiter, so the sum of video sound and music does not clip
+    const bus = ctx.createDynamicsCompressor();
+    bus.threshold.value = -3; bus.knee.value = 0; bus.ratio.value = 20; bus.attack.value = 0.003; bus.release.value = 0.15;
+    bus.connect(ctx.destination);
+    if (sink) {
+      const g = ctx.createGain(); g.gain.value = videoGain; g.connect(bus);
+      for await (const { buffer, timestamp } of sink.buffers(Math.max(0, s0 - 0.5), s0 + len)) {
+        const sr = buffer.sampleRate, seg = new AudioBuffer({ length: Math.ceil(len * sr) + 1, numberOfChannels: Math.min(2, buffer.numberOfChannels), sampleRate: sr });
+        const at = Math.round((timestamp - s0) * sr);
+        for (let c = 0; c < seg.numberOfChannels; c++) {
+          const d = buffer.getChannelData(c), from = Math.max(0, -at), to = Math.min(d.length, seg.length - at);
+          if (to > from) seg.copyToChannel(d.subarray(from, to), c, Math.max(0, at));
+        }
+        const src = ctx.createBufferSource(); src.buffer = seg; src.connect(g); src.start(0);
+      }
+    }
+    if (musicGain > 0) {
+      const mg = ctx.createGain(); mg.gain.value = musicGain; mg.connect(bus);
+      const src = ctx.createBufferSource(); src.buffer = music; src.loop = true; src.connect(mg); src.start(0, s0 % music.duration);
+      if (fadeMusic && s0 + len > duration - f) { const t = Math.max(0, duration - f - s0); mg.gain.setValueAtTime(musicGain, t); mg.gain.linearRampToValueAtTime(0.0001, len); }
+    }
+    yield await ctx.startRendering();
+  }
+}
+
+// -> { blob, audioCodec }. `music` is an AudioBuffer. Volumes are 0..1.
+export async function addMusic(file, music, { musicGain = 0.35, videoGain = 1, onProgress = () => {} } = {}) {
+  if (file.size > MAX_BYTES) throw new Error('This video is larger than ' + (IOS ? '500 MB' : '1 GB') + '. This tool is for short videos.');
+  const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+  try {
+    const vt = await input.getPrimaryVideoTrack();
+    if (!vt) throw new Error('This file has no video.');
+    const at = await input.getPrimaryAudioTrack();
+    const duration = await input.computeDuration();
+    if (duration > MAX_SECONDS) throw new Error('This video is longer than ' + (IOS ? '5' : '10') + ' minutes. This tool is for short videos.');
+    const vcodec = await vt.getCodec(), fmt = new Mp4OutputFormat({ fastStart: 'in-memory' });
+    if (!fmt.getSupportedVideoCodecs().includes(vcodec)) throw new Error('This video uses a format that cannot be copied into an MP4 (' + vcodec + '). Use an MP4 or MOV made with H.264 or H.265.');
+    // AAC everywhere: natively where the browser can encode it (Chrome, Edge, newer Safari), else with the small encoder
+    // module (loaded only then); Opus is the last resort.
+    let acodec = null;
+    const can = c => canEncodeAudio(c, { numberOfChannels: 2, sampleRate: RATE, bitrate: 192000 });
+    if (await can('aac')) acodec = 'aac';
+    else {
+      try { const m = await import('./aac-encoder.min.mjs'); m.registerAacEncoder(); if (await can('aac')) acodec = 'aac'; } catch (e) {}
+      if (!acodec && await can('opus')) acodec = 'opus';
+    }
+    if (!acodec) throw new Error('This browser cannot encode audio for a video. Try Chrome, Edge or Safari.');
+    // The video's own sound can only be mixed in when the browser can decode it.
+    const keepOriginal = !!at && videoGain > 0 && await at.canDecode();
+    const lostSound = !!at && videoGain > 0 && !keepOriginal;
+
+    onProgress(0.02);
+
+    const target = new BufferTarget(), output = new Output({ format: fmt, target });
+    const vsrc = new EncodedVideoPacketSource(vcodec), asrc = new AudioBufferSource({ codec: acodec, bitrate: 192000 });
+    output.addVideoTrack(vsrc, { rotation: await vt.getRotation() });
+    output.addAudioTrack(asrc);
+    await output.start();
+    const decoderConfig = await vt.getDecoderConfig();
+    // the bar follows whichever of the two (video copy, sound) is behind
+    let vDone = 0, aDone = 0;
+    const report = () => onProgress(0.03 + 0.95 * Math.min(vDone, aDone));
+    const copyVideo = async () => {
+      const sink = new EncodedPacketSink(vt); let first = true;
+      for await (const p of sink.packets()) {
+        await vsrc.add(p, first ? { decoderConfig } : undefined); first = false;
+        vDone = Math.min(1, p.timestamp / duration); report();
+      }
+      vsrc.close();
+    };
+    const addAudio = async () => { for await (const seg of mixSegments(keepOriginal ? at : null, duration, music, musicGain, videoGain)) { await asrc.add(seg); aDone = Math.min(1, (aDone * duration + seg.duration) / duration); report(); } asrc.close(); };
+    await Promise.all([copyVideo(), addAudio()]);
+    await output.finalize();
+    onProgress(1);
+    return { blob: new Blob([target.buffer], { type: 'video/mp4' }), audioCodec: acodec, duration, lostSound };
+  } finally { input.dispose(); }
+}

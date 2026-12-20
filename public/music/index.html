@@ -78,6 +78,9 @@ select,input[type=number]{font:16px Inter,sans-serif;min-height:44px;padding:0 1
 .seed{display:flex;gap:8px}
 .seed input{flex:1}
 .hint{color:var(--faint);font-size:13px;margin:8px 0 0}
+.hint.warn{color:var(--dim)}
+.privacy{margin:0 0 8px;font-size:14px;color:var(--ink)}
+#vFile{max-width:100%;margin:6px 0;color:var(--dim)}
 .row input[type=number]{padding:0 6px;text-align:right}
 .brk-hint{color:var(--dim)}
 #flavourCard[hidden],.row[hidden],#brkAt[hidden],.wave .msg[hidden],button[hidden]{display:none}
@@ -94,7 +97,7 @@ footer p{margin:0 0 8px;max-width:70ch}
   <header>
     <a class="back" href="/">← koorevaar.com</a>
     <h1>Music generator</h1>
-    <p class="lede">Free, royalty-free background music for your videos, reels and podcasts. Pick a style, shape it, and download a WAV or MP3 track you can use anywhere. Every note is composed and every sound is synthesized in your browser. No samples, no account, no attribution needed.</p>
+    <p class="lede">Free, royalty-free background music for your videos, reels and podcasts. Pick a style, shape it, and download a WAV or MP3 track you can use anywhere, or add it to a short video of yours right in the page. Every note is composed and every sound is synthesized in your browser. No samples, no account, no attribution needed.</p>
   </header>
 
   <section class="player" aria-label="Player">
@@ -125,7 +128,7 @@ footer p{margin:0 0 8px;max-width:70ch}
     <div class="card">
       <h2>Tempo, key and length</h2>
       <div class="row" id="bpmRow"><label for="bpm">Tempo</label><input type="range" id="bpm"><output id="bpmOut"></output></div>
-      <div class="row"><label for="len">Length</label><input type="range" id="len" min="10" max="300" step="5"><output id="lenOut"></output></div>
+      <div class="row"><label for="len">Length</label><input type="range" id="len" min="10" max="600" step="5"><output id="lenOut"></output></div>
       <div class="row"><label for="key">Key</label><select id="key"></select><span></span></div>
     </div>
     <div class="card">
@@ -148,12 +151,24 @@ footer p{margin:0 0 8px;max-width:70ch}
       </div>
       <p class="hint brk-hint" id="brkHint"></p>
     </div>
+    <div class="card full" id="videoCard">
+      <h2>Add the track to a video</h2>
+      <p class="privacy"><b>Everything happens in your browser. Your video is not uploaded anywhere.</b> It is read from your device, the track is mixed in, and the new file is saved back to your device.</p>
+      <p class="hint warn" id="vWarn" style="margin-top:0"></p>
+      <input type="file" id="vFile" accept="video/mp4,video/quicktime,.mp4,.mov,.m4v" aria-label="Choose a video">
+      <p class="hint" id="vInfo"></p>
+      <div class="row"><label for="vMusic">Music</label><input type="range" id="vMusic" min="0" max="100" step="5" value="35"><output id="vMusicOut"></output></div>
+      <div class="row" id="vOrigRow"><label for="vOrig">Video sound</label><input type="range" id="vOrig" min="0" max="100" step="5" value="100"><output id="vOrigOut"></output></div>
+      <div class="seed"><button type="button" class="primary" id="vGo" disabled>Add track to video</button><button type="button" id="vLen" hidden>Set length to match</button></div>
+      <p class="hint" id="vNote"></p>
+      <p class="hint" id="vMsg" role="status"></p>
+    </div>
   </section>
 
   <footer>
     <p><b>Free to use.</b> Tracks made here are yours to use in videos, reels, podcasts, games and client work, commercially too. No attribution needed.</p>
     <p>Find it useful? <a href="https://ko-fi.com/p47k0" target="_blank" rel="noopener noreferrer">Buy me a coffee on Ko-fi</a>.</p>
-    <p>Made by <a href="/">Patrick Koorevaar</a>. Built with the Web Audio API; MP3 encoding by <a href="https://github.com/zhuker/lamejs">lamejs</a>, a JavaScript port of <a href="https://lame.sourceforge.net/">LAME</a> (LGPL, <a href="LICENSE-lamejs.txt">licence</a>).</p>
+    <p>Made by <a href="/">Patrick Koorevaar</a>. Built with the Web Audio API; MP3 encoding by <a href="https://github.com/zhuker/lamejs">lamejs</a>, a JavaScript port of <a href="https://lame.sourceforge.net/">LAME</a> (LGPL, <a href="LICENSE-lamejs.txt">licence</a>). Adding a track to a video uses <a href="https://mediabunny.dev">Mediabunny</a> (MPL-2.0, <a href="LICENSE-mediabunny.txt">licence</a>) and, where a browser cannot encode AAC itself, an AAC encoder built from FFmpeg (LGPL, <a href="LICENSE-ffmpeg-lgpl.txt">licence</a>).</p>
   </footer>
 </div>
 
@@ -279,7 +294,7 @@ footer p{margin:0 0 8px;max-width:70ch}
     try {
       await new Promise(r => setTimeout(r, 30));
       try { buffer = await E.render(opts, progress); } finally { rendering = false; }
-      rendered = opts; offset = 0;
+      rendered = opts; offset = 0; if (typeof vSync === "function") vSync();
       if (url) URL.revokeObjectURL(url);
       url = URL.createObjectURL(new Blob([E.toWav(buffer)], { type: 'audio/wav' })); au.src = url;
       $('waveMsg').hidden = true; showInfo();
@@ -438,6 +453,58 @@ footer p{margin:0 0 8px;max-width:70ch}
     } catch (e) { $('info').textContent = 'MP3 encoding failed. Try the WAV download.'; }
     btn.disabled = false; btn.textContent = 'Share';
   });
+
+  /* ---------- add the track to a video (all in this browser, nothing is uploaded; code in video.js) ---------- */
+  const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (IOS && st.length > 300) { st.length = 300; $('lenOut').textContent = fmt(300); }
+  if (IOS) $('len').max = 300;   // a longer track is too much memory for a phone tab
+  let vMod = null, vProbe = null, vBusy = false;
+  const vMax = IOS ? '5 minutes and 500 MB' : '10 minutes and 1 GB';
+  $('vWarn').textContent = 'For short videos only: up to ' + vMax + (IOS ? ' on this device' : '') + '. 1 GB is roughly 3 minutes of 4K, 10 minutes of 1080p or 25 minutes of 720p. Big files can run out of memory, especially on a phone.';
+  const mb = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.round(n / 1e6) + ' MB';
+  const vSync = () => {
+    $('vMusicOut').textContent = $('vMusic').value + '%'; $('vOrigOut').textContent = $('vOrig').value + '%';
+    $('vGo').disabled = vBusy || !vProbe || !vProbe.ok || !buffer;
+    const need = vProbe && vProbe.ok && buffer && Math.abs(buffer.duration - vProbe.duration) > 1;
+    $('vLen').hidden = !(vProbe && vProbe.ok); $('vLen').disabled = !need;
+    $('vNote').textContent = !(vProbe && vProbe.ok) ? '' : !buffer ? 'Generate a track first.' : need ? 'Your track is ' + fmt(buffer.duration) + ' and the video ' + fmt(vProbe.duration) + (buffer.duration < vProbe.duration ? ': the track will repeat. Set the length to match and generate again to avoid that.' : ': the track will fade out where the video ends.') : '';
+  };
+  ['vMusic', 'vOrig'].forEach(id => $(id).addEventListener('input', vSync));
+  $('vFile').addEventListener('change', async () => {
+    vProbe = null; $('vInfo').textContent = ''; $('vMsg').textContent = ''; vSync();
+    const f = $('vFile').files[0]; if (!f) return;
+    try {
+      vMod = vMod || await import('./video.js');
+      if (f.size > vMod.MAX_BYTES) throw new Error('This video is ' + mb(f.size) + ', over the limit of ' + (IOS ? '500 MB' : '1 GB') + '. This tool is for short videos.');
+      $('vInfo').textContent = 'Reading the video…';
+      const p = await vMod.probe(f);
+      if (p.duration > vMod.MAX_SECONDS) throw new Error('This video is ' + fmt(p.duration) + ', over the limit of ' + (IOS ? '5' : '10') + ' minutes. This tool is for short videos.');
+      if (!p.copyable) throw new Error('This video uses a format that cannot be put in an MP4 (' + p.codec + '). Use an MP4 or MOV made with H.264 or H.265.');
+      vProbe = Object.assign(p, { ok: true, file: f });
+      $('vInfo').textContent = fmt(p.duration) + ' · ' + p.width + '×' + p.height + ' · ' + mb(f.size) + (p.hasAudio ? '' : ' · no sound of its own');
+      $('vOrigRow').hidden = !p.hasAudio;
+    } catch (e) { $('vInfo').textContent = e && e.message || String(e); vProbe = { ok: false }; }
+    vSync();
+  });
+  $('vLen').addEventListener('click', () => {
+    if (!vProbe || !vProbe.ok) return;
+    st.length = Math.min(+$('len').max, Math.max(10, Math.ceil(vProbe.duration / 5) * 5)); $('len').value = st.length; $('lenOut').textContent = fmt(st.length); drawBreak(); changed();
+    $('vNote').textContent = 'Length set to ' + fmt(st.length) + '. Press Generate for a new track, then Add track to video.';
+  });
+  $('vGo').addEventListener('click', async () => {
+    if (vBusy || !vProbe || !vProbe.ok || !buffer) return;
+    vBusy = true; vSync(); $('vGo').textContent = 'Working…'; $('vMsg').textContent = 'Adding the track. Keep this tab open.';
+    try {
+      track('video');
+      const r = await vMod.addMusic(vProbe.file, buffer, { musicGain: $('vMusic').value / 100, videoGain: $('vOrig').value / 100, onProgress: progress });
+      const base = vProbe.file.name.replace(/\.[^.]+$/, '').replace(/[^\w-]+/g, '-').slice(0, 40) || 'video';
+      await deliver(r.blob, base + '-with-music.mp4');
+      $('vMsg').textContent = 'Done (' + mb(r.blob.size) + '). The video was saved as ' + base + '-with-music.mp4.' + (r.lostSound ? ' This browser could not read the video\'s own sound, so the result has the music only.' : '') + (r.audioCodec === 'opus' ? ' Its sound is Opus: plays in browsers and most players, but some older ones need AAC (try Chrome or Safari).' : '');
+    } catch (e) {
+      $('vMsg').textContent = 'Could not add the track: ' + (e && e.message || e) + (IOS ? ' If the page restarted, the video was too much for this phone: try a shorter one.' : '');
+    } finally { progress(1); vBusy = false; $('vGo').textContent = 'Add track to video'; vSync(); }
+  });
+  vSync();
 
   drawControls();
   drawWave(0);
