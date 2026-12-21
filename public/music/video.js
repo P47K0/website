@@ -30,26 +30,27 @@ export async function probe(file) {
 // Mixes the video's own sound (volume `videoGain`) with the track (volume `musicGain`, repeated when shorter, faded out at the
 // end of the video) in pieces of 30 s, so a long video never needs a whole-length buffer. Yields stereo AudioBuffers in order.
 const SEG = 30;
+const SOFT_CLIP = (() => { const n = 4097, c = new Float32Array(n); for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1, a = Math.abs(x); c[i] = Math.sign(x) * (a < 0.8 ? a : 0.8 + 0.18 * Math.tanh((a - 0.8) / 0.18)); } return c; })();
 async function* mixSegments(aTrack, duration, music, musicGain, videoGain) {
   const sink = aTrack && videoGain > 0 ? new AudioBufferSink(aTrack) : null;
   const fadeMusic = Math.abs(music.duration - duration) > 0.2;   // the track has its own fade-out, else fade over 2 s
   const f = Math.min(2, duration / 4);
   for (let s0 = 0; s0 < duration; s0 += SEG) {
+    if (duration - s0 < 0.001) break;
     const len = Math.min(SEG, duration - s0), ctx = new OfflineAudioContext(2, Math.round(len * RATE), RATE);
-    // a soft limiter, so the sum of video sound and music does not clip
-    const bus = ctx.createDynamicsCompressor();
-    bus.threshold.value = -3; bus.knee.value = 0; bus.ratio.value = 20; bus.attack.value = 0.003; bus.release.value = 0.15;
+    // a soft clip without latency (a compressor's look-ahead would leave a gap at the start of every piece), so the sum of
+    // video sound and music does not clip
+    const bus = ctx.createWaveShaper(); bus.curve = SOFT_CLIP;
     bus.connect(ctx.destination);
     if (sink) {
       const g = ctx.createGain(); g.gain.value = videoGain; g.connect(bus);
       for await (const { buffer, timestamp } of sink.buffers(Math.max(0, s0 - 0.5), s0 + len)) {
-        const sr = buffer.sampleRate, seg = new AudioBuffer({ length: Math.ceil(len * sr) + 1, numberOfChannels: Math.min(2, buffer.numberOfChannels), sampleRate: sr });
-        const at = Math.round((timestamp - s0) * sr);
-        for (let c = 0; c < seg.numberOfChannels; c++) {
-          const d = buffer.getChannelData(c), from = Math.max(0, -at), to = Math.min(d.length, seg.length - at);
-          if (to > from) seg.copyToChannel(d.subarray(from, to), c, Math.max(0, at));
-        }
-        const src = ctx.createBufferSource(); src.buffer = seg; src.connect(g); src.start(0);
+        const src = ctx.createBufferSource(), ch = Math.min(2, buffer.numberOfChannels);
+        const chunk = new AudioBuffer({ length: buffer.length, numberOfChannels: ch, sampleRate: buffer.sampleRate });
+        for (let c = 0; c < ch; c++) chunk.copyToChannel(buffer.getChannelData(c), c);
+        src.buffer = chunk; src.connect(g);
+        const at = timestamp - s0;
+        if (at >= 0) src.start(at); else if (-at < chunk.duration) src.start(0, -at);   // a chunk that starts before this piece
       }
     }
     if (musicGain > 0) {
@@ -113,7 +114,7 @@ export async function addMusic(file, music, { musicGain = 0.35, videoGain = 1, o
       vsrc.close();
     };
     const addAudio = async () => { for await (const seg of mixSegments(keepOriginal ? at : null, duration, music, musicGain, videoGain)) { await asrc.add(seg); aDone = Math.min(1, (aDone * duration + seg.duration) / duration); report(); } asrc.close(); };
-    await Promise.all([copyVideo(), addAudio()]);
+    try { await Promise.all([copyVideo(), addAudio()]); } catch (e) { try { await output.cancel(); } catch (e2) {} throw e; }
     await output.finalize();
     onProgress(1);
     return { blob: new Blob([target.buffer], { type: 'video/mp4' }), audioCodec: acodec, duration, lostSound };

@@ -280,6 +280,7 @@ footer p{margin:0 0 8px;max-width:70ch}
   // Usage count (no personal data): one beacon per Generate or download press.
   const track = f => { try { navigator.sendBeacon && navigator.sendBeacon('/api/music-usage', new URLSearchParams({ f })); } catch (e) {} };
   $('gen').addEventListener('click', async () => {
+    if (typeof vBusy !== 'undefined' && vBusy) return;   // the video job uses the progress bar
     if (!busy) track('generate');
     if (busy) return;
     // Unlock the audio element inside the click: iOS only allows play() during a user gesture.
@@ -470,20 +471,22 @@ footer p{margin:0 0 8px;max-width:70ch}
     $('vNote').textContent = !(vProbe && vProbe.ok) ? '' : !buffer ? 'Generate a track first.' : need ? 'Your track is ' + fmt(buffer.duration) + ' and the video ' + fmt(vProbe.duration) + (buffer.duration < vProbe.duration ? ': the track will repeat. Set the length to match and generate again to avoid that.' : ': the track will fade out where the video ends.') : '';
   };
   ['vMusic', 'vOrig'].forEach(id => $(id).addEventListener('input', vSync));
+  let vSeq = 0;
   $('vFile').addEventListener('change', async () => {
+    const my = ++vSeq; $('vOrigRow').hidden = false;
     vProbe = null; $('vInfo').textContent = ''; $('vMsg').textContent = ''; vSync();
     const f = $('vFile').files[0]; if (!f) return;
     try {
-      vMod = vMod || await import('./video.js');
+      vMod = vMod || await import('./video.js'); if (my !== vSeq) return;
       if (f.size > vMod.MAX_BYTES) throw new Error('This video is ' + mb(f.size) + ', over the limit of ' + (IOS ? '500 MB' : '1 GB') + '. This tool is for short videos.');
       $('vInfo').textContent = 'Reading the video…';
-      const p = await vMod.probe(f);
+      const p = await vMod.probe(f); if (my !== vSeq) return;
       if (p.duration > vMod.MAX_SECONDS) throw new Error('This video is ' + fmt(p.duration) + ', over the limit of ' + (IOS ? '5' : '10') + ' minutes. This tool is for short videos.');
       if (!p.copyable) throw new Error(vMod.refusal(p.codec));
       vProbe = Object.assign(p, { ok: true, file: f });
       $('vInfo').textContent = fmt(p.duration) + ' · ' + p.width + '×' + p.height + ' · ' + p.format + ' · ' + mb(f.size) + (p.hasAudio ? '' : ' · no sound of its own');
       $('vOrigRow').hidden = !p.hasAudio;
-    } catch (e) { $('vInfo').textContent = e && e.message || String(e); vProbe = { ok: false }; }
+    } catch (e) { if (my !== vSeq) return; $('vInfo').textContent = e && e.message || String(e); vProbe = { ok: false }; }
     vSync();
   });
   $('vLen').addEventListener('click', () => {
@@ -493,16 +496,16 @@ footer p{margin:0 0 8px;max-width:70ch}
   });
   $('vGo').addEventListener('click', async () => {
     if (vBusy || !vProbe || !vProbe.ok || !buffer) return;
-    vBusy = true; vSync(); $('vGo').textContent = 'Working…'; $('vMsg').textContent = 'Adding the track. Keep this tab open.';
+    const job = vProbe; vBusy = true; $('vFile').disabled = true; vSync(); $('vGo').textContent = 'Working…'; $('vMsg').textContent = 'Adding the track. Keep this tab open.';
     try {
       track('video');
-      const r = await vMod.addMusic(vProbe.file, buffer, { musicGain: $('vMusic').value / 100, videoGain: $('vOrig').value / 100, onProgress: progress });
-      const base = vProbe.file.name.replace(/\.[^.]+$/, '').replace(/[^\w-]+/g, '-').slice(0, 40) || 'video';
+      const r = await vMod.addMusic(job.file, buffer, { musicGain: $('vMusic').value / 100, videoGain: $('vOrig').value / 100, onProgress: progress });
+      const base = job.file.name.replace(/\.[^.]+$/, '').replace(/[^\w-]+/g, '-').slice(0, 40) || 'video';
       await deliver(r.blob, base + '-with-music.mp4');
       $('vMsg').textContent = 'Done (' + mb(r.blob.size) + '). The video was saved as ' + base + '-with-music.mp4.' + (r.lostSound ? ' This browser could not read the video\'s own sound, so the result has the music only.' : '') + (r.audioCodec === 'opus' ? ' Its sound is Opus: plays in browsers and most players, but some older ones need AAC (try Chrome or Safari).' : '');
     } catch (e) {
       $('vMsg').textContent = 'Could not add the track: ' + (e && e.message || e) + (IOS ? ' If the page restarted, the video was too much for this phone: try a shorter one.' : '');
-    } finally { progress(1); vBusy = false; $('vGo').textContent = 'Add track to video'; vSync(); }
+    } finally { progress(1); vBusy = false; $('vFile').disabled = false; $('vGo').textContent = 'Add track to video'; vSync(); }
   });
   vSync();
 
