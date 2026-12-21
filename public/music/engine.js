@@ -1407,14 +1407,14 @@
       rig: S => ({ sat: 0.7, lp: 18000, verbTime: 1.8, verbWet: 0.16, delayTime: S.beat * 0.75, delayWet: 0.2, delayFb: 0.38 })
     },
     bossa: {
-      label: 'Bossa nova', blurb: 'Nylon guitar, soft brushes and a melody on flute, guitar or piano.', tempo: false,
+      label: 'Bossa nova', blurb: 'Nylon guitar, soft brushes and a melody on flute, guitar or piano.',
       bpm: [100, 128, 150], key: 2, scale: 'major', flavours: false, play: bossa, swing: 0,
       layers: [['drums', 'Percussion'], ['bass', 'Thumb bass'], ['chords', 'Guitar'], ['keys', 'Piano', false], ['melody', 'Melody'], ['extra', 'Soft strings']],
       rig: S => ({ verbTime: 1.8, verbWet: 0.22, delayTime: S.beat * 0.75, delayWet: 0.12, delayFb: 0.25, lp: 16000 })
     },
     salsa: {
-      label: 'Salsa', blurb: 'Son clave, a piano montuno, tumbao bass and congas, with a flute or vibraphone melody.', tempo: false,
-      bpm: [164, 180, 196], key: 9, scale: 'minor', flavours: false, play: salsa, swing: 0,
+      label: 'Salsa', blurb: 'Son clave, a piano montuno, tumbao bass and congas, with a flute or vibraphone melody.',
+      bpm: [140, 180, 200], key: 9, scale: 'minor', flavours: false, play: salsa, swing: 0,
       layers: [['drums', 'Percussion'], ['bass', 'Tumbao bass'], ['chords', 'Horn stabs'], ['keys', 'Piano montuno'], ['melody', 'Melody']],
       rig: S => ({ verbTime: 1.6, verbWet: 0.18, delayTime: S.beat * 0.5, delayWet: 0.1, delayFb: 0.2, lp: 16500 })
     },
