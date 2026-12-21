@@ -159,7 +159,7 @@ footer p{margin:0 0 8px;max-width:70ch}
       <p class="hint" id="vInfo"></p>
       <div class="row"><label for="vMusic">Music</label><input type="range" id="vMusic" min="0" max="100" step="5" value="35"><output id="vMusicOut"></output></div>
       <div class="row" id="vOrigRow"><label for="vOrig">Video sound</label><input type="range" id="vOrig" min="0" max="100" step="5" value="100"><output id="vOrigOut"></output></div>
-      <div class="seed"><button type="button" class="primary" id="vGo" disabled>Add track to video</button><button type="button" id="vLen" hidden>Set length to match</button></div>
+      <div class="seed"><button type="button" class="primary" id="vGo" disabled>Add track to video</button></div>
       <p class="hint" id="vNote"></p>
       <p class="hint" id="vMsg" role="status"></p>
     </div>
@@ -465,10 +465,8 @@ footer p{margin:0 0 8px;max-width:70ch}
   const mb = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.round(n / 1e6) + ' MB';
   const vSync = () => {
     $('vMusicOut').textContent = $('vMusic').value + '%'; $('vOrigOut').textContent = $('vOrig').value + '%';
-    $('vGo').disabled = vBusy || !vProbe || !vProbe.ok || !buffer;
-    const need = vProbe && vProbe.ok && buffer && Math.abs(buffer.duration - vProbe.duration) > 1;
-    $('vLen').hidden = !(vProbe && vProbe.ok); $('vLen').disabled = !need;
-    $('vNote').textContent = !(vProbe && vProbe.ok) ? '' : !buffer ? 'Generate a track first.' : need ? 'Your track is ' + fmt(buffer.duration) + ' and the video ' + fmt(vProbe.duration) + (buffer.duration < vProbe.duration ? ': the track will repeat. Set the length to match and generate again to avoid that.' : ': the track will fade out where the video ends.') : '';
+    $('vGo').disabled = vBusy || !vProbe || !vProbe.ok;
+    if (!vBusy) $('vNote').textContent = vProbe && vProbe.ok ? 'The track is made as long as your video (' + fmt(vProbe.duration) + ') with the style and settings above. The track in the player stays as it is.' : '';
   };
   ['vMusic', 'vOrig'].forEach(id => $(id).addEventListener('input', vSync));
   let vSeq = 0;
@@ -489,17 +487,21 @@ footer p{margin:0 0 8px;max-width:70ch}
     } catch (e) { if (my !== vSeq) return; $('vInfo').textContent = e && e.message || String(e); vProbe = { ok: false }; }
     vSync();
   });
-  $('vLen').addEventListener('click', () => {
-    if (!vProbe || !vProbe.ok) return;
-    st.length = Math.min(+$('len').max, Math.max(10, Math.ceil(vProbe.duration / 5) * 5)); $('len').value = st.length; $('lenOut').textContent = fmt(st.length); drawBreak(); changed();
-    $('vNote').textContent = 'Length set to ' + fmt(st.length) + '. Press Generate for a new track, then Add track to video.';
-  });
   $('vGo').addEventListener('click', async () => {
-    if (vBusy || !vProbe || !vProbe.ok || !buffer) return;
+    if (vBusy || !vProbe || !vProbe.ok) return;
     const job = vProbe; vBusy = true; $('vFile').disabled = true; vSync(); $('vGo').textContent = 'Working…'; $('vMsg').textContent = 'Adding the track. Keep this tab open.';
     try {
       track('video');
-      const r = await vMod.addMusic(job.file, buffer, { musicGain: $('vMusic').value / 100, videoGain: $('vOrig').value / 100, onProgress: progress });
+      // The music is made to fit the video: a track of exactly its length, from the settings on the page. The one in the player
+      // is only reused when it already has these settings and the same length (within a second).
+      const o = settings(), same = rendered && JSON.stringify(Object.assign({}, o, { length: 0 })) === JSON.stringify(Object.assign({}, rendered, { length: 0 }));
+      let music = buffer, share = 1;
+      if (!(same && buffer && Math.abs(buffer.duration - job.duration) <= 1)) {
+        $('vMsg').textContent = 'Composing a track as long as your video…'; share = 0.7;
+        music = await E.render(Object.assign({}, o, { length: Math.max(5, Math.round(job.duration * 10) / 10) }), x => progress(0.3 * x));
+        $('vMsg').textContent = 'Adding the track. Keep this tab open.';
+      }
+      const r = await vMod.addMusic(job.file, music, { musicGain: $('vMusic').value / 100, videoGain: $('vOrig').value / 100, onProgress: x => progress(1 - share + share * x) });
       const base = job.file.name.replace(/\.[^.]+$/, '').replace(/[^\w-]+/g, '-').slice(0, 40) || 'video';
       await deliver(r.blob, base + '-with-music.mp4');
       $('vMsg').textContent = 'Done (' + mb(r.blob.size) + '). The video was saved as ' + base + '-with-music.mp4.' + (r.lostSound ? ' This browser could not read the video\'s own sound, so the result has the music only.' : '') + (r.audioCodec === 'opus' ? ' Its sound is Opus: plays in browsers and most players, but some older ones need AAC (try Chrome or Safari).' : '');
