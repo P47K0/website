@@ -460,7 +460,7 @@ footer p{margin:0 0 8px;max-width:70ch}
   if (IOS && st.length > 300) { st.length = 300; $('lenOut').textContent = fmt(300); }
   if (IOS) $('len').max = 300;   // a longer track is too much memory for a phone tab
   let vMod = null, vProbe = null, vBusy = false;
-  const vMax = IOS ? '5 minutes and 500 MB' : '10 minutes and 1 GB';
+  const vMax = IOS ? '5 minutes and 300 MB' : '10 minutes and 1 GB';
   $('vWarn').textContent = 'For short videos only: up to ' + vMax + (IOS ? ' on this device' : '') + '. 1 GB is roughly 3 minutes of 4K, 10 minutes of 1080p or 25 minutes of 720p. Big files can run out of memory, especially on a phone.';
   const mb = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.round(n / 1e6) + ' MB';
   const vSync = () => {
@@ -478,7 +478,7 @@ footer p{margin:0 0 8px;max-width:70ch}
     const f = $('vFile').files[0]; if (!f) return;
     try {
       vMod = vMod || await import('./video.js'); if (my !== vSeq) return;
-      if (f.size > vMod.MAX_BYTES) throw new Error('This video is ' + mb(f.size) + ', over the limit of ' + (IOS ? '500 MB' : '1 GB') + '. This tool is for short videos.');
+      if (f.size > vMod.MAX_BYTES) throw new Error('This video is ' + mb(f.size) + ', over the limit of ' + (IOS ? '300 MB' : '1 GB') + '. This tool is for short videos.');
       $('vInfo').textContent = 'Reading the video…';
       const p = await vMod.probe(f); if (my !== vSeq) return;
       if (p.duration > vMod.MAX_SECONDS) throw new Error('This video is ' + fmt(p.duration) + ', over the limit of ' + (IOS ? '5' : '10') + ' minutes. This tool is for short videos.');

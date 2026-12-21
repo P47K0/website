@@ -6,7 +6,7 @@ import { Input, Output, BlobSource, BufferTarget, Mp4OutputFormat, ALL_FORMATS, 
 // This is for short videos. iPhone and iPad kill a tab that uses too much memory, so their limits start lower (raise them once tried).
 export const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 export const MAX_SECONDS = IOS ? 300 : 600;
-export const MAX_BYTES = (IOS ? 500 : 1024) * 1024 * 1024;
+export const MAX_BYTES = (IOS ? 300 : 1024) * 1024 * 1024;
 const RATE = 48000;
 // Only what phones and cameras record, and what plays everywhere (QuickTime, iPhone Photos, WhatsApp, Instagram). VP9 and AV1
 // fit in an MP4 too, but many players refuse them, so the result would look fine here and fail on the phone.
@@ -70,7 +70,7 @@ async function* mixSegments(aTrack, duration, music, musicGain, videoGain) {
 
 // -> { blob, audioCodec }. `music` is an AudioBuffer. Volumes are 0..1.
 export async function addMusic(file, music, { musicGain = 0.35, videoGain = 1, onProgress = () => {} } = {}) {
-  if (file.size > MAX_BYTES) throw new Error('This video is larger than ' + (IOS ? '500 MB' : '1 GB') + '. This tool is for short videos.');
+  if (file.size > MAX_BYTES) throw new Error('This video is larger than ' + (IOS ? '300 MB' : '1 GB') + '. This tool is for short videos.');
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
   try {
     const vt = await input.getPrimaryVideoTrack();
