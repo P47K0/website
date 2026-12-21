@@ -81,6 +81,9 @@ select,input[type=number]{font:16px Inter,sans-serif;min-height:44px;padding:0 1
 .hint.warn{color:var(--dim)}
 .privacy{margin:0 0 8px;font-size:14px;color:var(--ink)}
 #vFile{max-width:100%;margin:6px 0;color:var(--dim)}
+#vFile::file-selector-button{font:600 15px/1 Inter,sans-serif;min-height:44px;padding:0 18px;margin-right:12px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+#vFile:hover::file-selector-button{border-color:var(--acc)}
+#vFile:disabled::file-selector-button{opacity:.45;cursor:default;border-color:var(--line)}
 .row input[type=number]{padding:0 6px;text-align:right}
 .brk-hint{color:var(--dim)}
 #flavourCard[hidden],.row[hidden],#brkAt[hidden],.wave .msg[hidden],button[hidden]{display:none}
