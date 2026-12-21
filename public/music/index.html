@@ -179,7 +179,7 @@ footer p{margin:0 0 8px;max-width:70ch}
   const $ = id => document.getElementById(id);
   const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
   const FLAV = E.FLAVOUR_LABELS;
-  const fmt = s => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
+  const fmt = s => { const t = Math.round(s); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
   // The Length slider: 1 s steps from 0:05 to 0:30 (short videos), then 5 s steps up to 10:00. It holds a position, not seconds.
   const lenSec = pos => pos <= 25 ? 5 + pos : 30 + (pos - 25) * 5;
   const lenPos = sec => sec <= 30 ? Math.max(0, Math.round(sec) - 5) : 25 + Math.round((sec - 30) / 5);
@@ -187,6 +187,7 @@ footer p{margin:0 0 8px;max-width:70ch}
   // settings, remembered per viewer
   let st = { style: E.styles[0].id, flavour: 4, bpm: {}, key: {}, length: 60, seed: 1, layers: {}, brk: { mode: 'auto', at: 20, bars: 4 } };
   try { const saved = JSON.parse(localStorage.getItem('music-gen') || 'null'); if (saved && E.styles.some(s => s.id === saved.style)) { st = Object.assign(st, saved); st.brk = Object.assign({ mode: 'auto', at: 20, bars: 4 }, saved.brk); } } catch (e) {}
+  st.length = lenSec(Math.min(139, lenPos(+st.length || 60)));   // a saved length that is off the slider's grid
   const save = () => { try { localStorage.setItem('music-gen', JSON.stringify(st)); } catch (e) {} };
   const cur = () => E.styles.find(s => s.id === st.style);
   const bpmOf = s => (s.tempo && st.bpm[s.id]) || (s.flavourBpm && s.flavours && s.flavourBpm[st.flavour]) || s.bpm[1];
@@ -288,7 +289,7 @@ footer p{margin:0 0 8px;max-width:70ch}
     if (busy) return;
     // Unlock the audio element inside the click: iOS only allows play() during a user gesture.
     if (!unlocked) { unlocked = true; try { au.src = silentWav(); const p = au.play(); if (p) p.then(() => au.pause()).catch(() => {}); } catch (e) {} }
-    busy = true; stop(); $('gen').disabled = true; $('gen').textContent = 'Generating…';
+    busy = true; stop(); $('gen').disabled = true; $('gen').textContent = 'Generating…'; if (typeof vSync === 'function') vSync();
     $('waveMsg').textContent = 'Composing and rendering…'; $('waveMsg').hidden = false;
     // Clear the old waveform so the message is readable.
     rendering = true;
@@ -310,7 +311,7 @@ footer p{margin:0 0 8px;max-width:70ch}
     } catch (e) {
       $('waveMsg').textContent = 'Could not render: ' + (e && e.message || e);
     } finally {
-      progress(1); busy = false; $('gen').disabled = false; $('gen').textContent = 'Generate';
+      progress(1); busy = false; $('gen').disabled = false; $('gen').textContent = 'Generate'; if (typeof vSync === 'function') vSync();
     }
   });
 
@@ -468,8 +469,8 @@ footer p{margin:0 0 8px;max-width:70ch}
   const mb = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.round(n / 1e6) + ' MB';
   const vSync = () => {
     $('vMusicOut').textContent = $('vMusic').value + '%'; $('vOrigOut').textContent = $('vOrig').value + '%';
-    $('vGo').disabled = vBusy || !vProbe || !vProbe.ok;
-    if (!vBusy) $('vNote').textContent = vProbe && vProbe.ok ? 'The track is made as long as your video (' + fmt(vProbe.duration) + ') with the style and settings above. The track in the player stays as it is.' : '';
+    $('vGo').disabled = vBusy || busy || !vProbe || !vProbe.ok;   // not while a track is being generated: both use the progress bar
+    if (!vBusy) $('vNote').textContent = vProbe && vProbe.ok ? 'The track is made as long as your video (' + fmt(Math.max(5, vProbe.duration)) + (vProbe.duration < 5 ? ', the shortest a track can be' : '') + ') with the style and settings above. The track in the player stays as it is.' : '';
   };
   ['vMusic', 'vOrig'].forEach(id => $(id).addEventListener('input', vSync));
   let vSeq = 0;
@@ -491,17 +492,20 @@ footer p{margin:0 0 8px;max-width:70ch}
     vSync();
   });
   $('vGo').addEventListener('click', async () => {
-    if (vBusy || !vProbe || !vProbe.ok) return;
+    if (vBusy || busy || !vProbe || !vProbe.ok) return;
     const job = vProbe; vBusy = true; $('vFile').disabled = true; vSync(); $('vGo').textContent = 'Working…'; $('vMsg').textContent = 'Adding the track. Keep this tab open.';
     try {
       track('video');
       // The music is made to fit the video: a track of exactly its length, from the settings on the page. The one in the player
-      // is only reused when it already has these settings and the same length (within a second).
+      // is only reused when it already has these settings and the same length (within 0.2 s: more would restart the music near the end).
       const o = settings(), same = rendered && JSON.stringify(Object.assign({}, o, { length: 0 })) === JSON.stringify(Object.assign({}, rendered, { length: 0 }));
       let music = buffer, share = 1;
-      if (!(same && buffer && Math.abs(buffer.duration - job.duration) <= 1)) {
+      if (!(same && buffer && Math.abs(buffer.duration - job.duration) <= 0.2)) {
         $('vMsg').textContent = 'Composing a track as long as your video…'; share = 0.7;
-        music = await E.render(Object.assign({}, o, { length: Math.max(5, Math.round(job.duration * 10) / 10) }), x => progress(0.3 * x));
+        const len = Math.max(5, Math.round(job.duration * 10) / 10);
+        // a break set for a long track would fall at the end of a short video: let it be chosen automatically then
+        const brk = o.break && o.break.mode === 'at' && o.break.at > 0.7 * len ? { mode: 'auto' } : o.break;
+        music = await E.render(Object.assign({}, o, { length: len, break: brk }), x => progress(0.3 * x));
         $('vMsg').textContent = 'Adding the track. Keep this tab open.';
       }
       const r = await vMod.addMusic(job.file, music, { musicGain: $('vMusic').value / 100, videoGain: $('vOrig').value / 100, onProgress: x => progress(1 - share + share * x) });
