@@ -101,7 +101,7 @@ A button on my contact page asks an LLM to write a personalized message requesti
 
 ## Other side projects
 
-### Music generator: royalty-free background tracks
+### Music generator: background tracks
 
 Web Audio API, synthesized in the browser, 8 styles, WAV + MP3 download · Dec 2026
 
