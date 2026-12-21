@@ -55,7 +55,13 @@ async function* mixSegments(aTrack, duration, music, musicGain, videoGain) {
     if (musicGain > 0) {
       const mg = ctx.createGain(); mg.gain.value = musicGain; mg.connect(bus);
       const src = ctx.createBufferSource(); src.buffer = music; src.loop = true; src.connect(mg); src.start(0, s0 % music.duration);
-      if (fadeMusic && s0 + len > duration - f) { const t = Math.max(0, duration - f - s0); mg.gain.setValueAtTime(musicGain, t); mg.gain.linearRampToValueAtTime(0.0001, len); }
+      // fade-out over the last f seconds of the video, computed from the position in the whole video (a piece can be shorter than f)
+      const vol = t => musicGain * (fadeMusic ? Math.min(1, Math.max(0.0001, (duration - t) / f)) : 1);
+      mg.gain.setValueAtTime(vol(s0), 0);
+      if (fadeMusic && s0 + len > duration - f) {
+        const a = Math.max(s0, duration - f);
+        mg.gain.setValueAtTime(vol(a), a - s0); mg.gain.linearRampToValueAtTime(vol(s0 + len), len);
+      }
     }
     yield await ctx.startRendering();
   }
