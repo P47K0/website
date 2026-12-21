@@ -470,7 +470,9 @@ footer p{margin:0 0 8px;max-width:70ch}
   const vSync = () => {
     $('vMusicOut').textContent = $('vMusic').value + '%'; $('vOrigOut').textContent = $('vOrig').value + '%';
     $('vGo').disabled = vBusy || busy || !vProbe || !vProbe.ok;   // not while a track is being generated: both use the progress bar
-    if (!vBusy) $('vNote').textContent = vProbe && vProbe.ok ? 'The track is made as long as your video (' + fmt(Math.max(5, vProbe.duration)) + (vProbe.duration < 5 ? ', the shortest a track can be' : '') + ') with the style and settings above. The track in the player stays as it is.' : '';
+    if (!vBusy) $('vNote').textContent = !(vProbe && vProbe.ok) ? '' : vProbe.duration < 5
+      ? 'The shortest track is 0:05. It is made with the style and settings above and only the first part of it is used, faded out where your video (' + fmt(vProbe.duration) + ') ends. The track in the player stays as it is.'
+      : 'The track is made as long as your video (' + fmt(vProbe.duration) + ') with the style and settings above. The track in the player stays as it is.';
   };
   ['vMusic', 'vOrig'].forEach(id => $(id).addEventListener('input', vSync));
   let vSeq = 0;
