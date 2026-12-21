@@ -86,6 +86,9 @@ select,input[type=number]{font:16px Inter,sans-serif;min-height:44px;padding:0 1
 #vFile:disabled::file-selector-button{opacity:.45;cursor:default;border-color:var(--line)}
 .row input[type=number]{padding:0 6px;text-align:right}
 .brk-hint{color:var(--dim)}
+a.donate{display:flex;align-items:center;justify-content:center;min-height:3rem;padding:0 1rem;border-radius:.75rem;background:transparent;border:1px solid #4d7fa8;color:var(--ink);font-weight:600;font-size:1rem;text-decoration:none}
+a.donate:hover{border-color:var(--acc)}
+a.donate:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
 #flavourCard[hidden],.row[hidden],#brkAt[hidden],.wave .msg[hidden],button[hidden]{display:none}
 
 footer{border-top:1px solid var(--line);padding:20px 0 40px;color:var(--dim);font-size:14px}
@@ -167,11 +170,10 @@ footer p{margin:0 0 8px;max-width:70ch}
       <p class="hint" id="vNote"></p>
       <p class="hint" id="vMsg" role="status"></p>
     </div>
+    <a class="donate full" href="https://ko-fi.com/p47k0" target="_blank" rel="noopener noreferrer">Buy me a coffee (Ko-fi)</a>
   </section>
 
   <footer>
-    <p><b>Free to use.</b> Tracks made here are yours to use in videos, reels, podcasts, games and client work, commercially too. No attribution needed.</p>
-    <p>Find it useful? <a href="https://ko-fi.com/p47k0" target="_blank" rel="noopener noreferrer">Buy me a coffee on Ko-fi</a>.</p>
     <p>Made by <a href="/">Patrick Koorevaar</a>. Built with the Web Audio API; MP3 encoding by <a href="https://github.com/zhuker/lamejs">lamejs</a>, a JavaScript port of <a href="https://lame.sourceforge.net/">LAME</a> (LGPL, <a href="LICENSE-lamejs.txt">licence</a>). Adding a track to a video uses <a href="https://mediabunny.dev">Mediabunny</a> (MPL-2.0, <a href="LICENSE-mediabunny.txt">licence</a>) and, where a browser cannot encode AAC itself, an AAC encoder built from FFmpeg (LGPL, <a href="LICENSE-ffmpeg-lgpl.txt">licence</a>).</p>
   </footer>
 </div>
