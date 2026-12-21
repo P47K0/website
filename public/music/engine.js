@@ -896,6 +896,81 @@
     }
   }
 
+  // Salsa: everything follows the 3-2 son clave, a two-bar cycle, on an 8th-note grid (even steps). One chord per bar.
+  const SALSA_PROGS = [
+    [[0, 'min'], [5, 'min'], [7, 'dom7'], [5, 'min']],
+    [[0, 'm7'], [5, 'm7'], [7, 'dom7'], [0, 'm7']],
+    [[0, 'min'], [10, 'maj'], [8, 'maj7'], [7, 'dom7']],
+    [[5, 'm7'], [7, 'dom7'], [0, 'min'], [0, 'min']]
+  ];
+  // Piano montuno: the steps of each bar of the clave cycle; the hands alternate between a chord tone in octaves and two inner notes.
+  const MONTUNOS = [[[0, 2, 6, 10, 14], [2, 6, 10, 14]], [[0, 3, 6, 10, 14], [2, 6, 8, 12, 14]], [[0, 2, 6, 8, 12], [2, 6, 10, 12, 14]]];
+  function salsa(R, S) {
+    const on = S.on, rD = rnd(S.seed, 'drums'), rC = rnd(S.seed, 'chords'), rM = rnd(S.seed, 'melody'), rV = rnd(S.seed, 'arrange');
+    const prog = pick(rC, SALSA_PROGS), montuno = pick(rV, MONTUNOS), leadVoice = pick(rV, ['flute', 'flute', 'vibe']), maracas = pick(rV, [true, true, false]);
+    const h = (r, a) => (r() - 0.5) * 2 * (a || 0.004);
+    const intro = S.B >= 12 ? 4 : S.B >= 6 ? 2 : 0;
+    const F = form(S, SALSA_PROGS, prog, 1, intro), chordAt = F.chordAt;
+    const melA = melody8(rM, 0.8 * F.density), melB = melody8(rnd(S.seed, 'melodyB'), 0.9 * F.density);
+    const melBase = melLift(F, 60 + S.key + (S.key < 6 ? 12 : 0), 96);
+
+    return function (b) {
+      const ch = chordAt(b), T = (s, r, a) => S.T(b, s) + (r ? h(r, a) : 0);
+      const three = b % 2 === 0;                                   // which side of the clave this bar is
+      const mambo = b >= intro && (b - intro) % 16 >= 8;           // every second 8 bars: bell and horns
+      if (on.keys) {
+        const notes = chordNotes(S, ch, 60);
+        montuno[b % 2].forEach((s, i) => {
+          const t = T(s, rC, 0.004); if (!S.ok(t)) return;
+          const v = (s === 0 ? 0.11 : 0.09) * (0.85 + rC() * 0.3);
+          if (i % 2 === 0) { const m = notes[(i / 2) % notes.length]; [m, m + 12].forEach(n => piano(R, t, n, S.stepD * 1.6, v)); }
+          else [notes[1], notes[2]].forEach((n, k) => piano(R, t + k * 0.003, n, S.stepD * 1.4, v * 0.85));
+        });
+      }
+      // tumbao bass: never on the downbeat; the "and of 2" and beat 4, where beat 4 already plays the next chord and rings into it
+      if (on.bass && b >= intro && !S.inBreak(b)) {
+        const root = rootNote(S, ch, 36), next = rootNote(S, chordAt(b + 1), 36);
+        const a = T(6, rC), c = T(12, rC);
+        if (S.ok(a)) bass(R, a, root + 7 > 47 ? root - 5 : root + 7, S.stepD * 5.4, 0.3, { type: 'upright' });
+        if (S.ok(c)) bass(R, c, next, S.stepD * 6, 0.36, { type: 'upright' });
+      }
+      if (on.drums && !S.inBreak(b)) {
+        // son clave 3-2, from the first bar: it is what everything else is built on
+        (three ? [0, 6, 12] : [4, 8]).forEach(s => { const t = T(s, rD, 0.002); if (S.ok(t)) rim(R, t, 0.2, { f: 2500, pan: -0.2 }); });
+        if (b >= Math.min(2, intro)) {
+          // conga tumbao: slap on beat 2, open tones on 4 and 4-and, quiet touches between
+          for (let s = 0; s < 16; s += 2) {
+            const t = T(s, rD); if (!S.ok(t)) continue;
+            if (s === 4) rim(R, t, 0.12, { f: 1100, d: 0.025, pan: 0.3 });
+            else if (s >= 12) conga(R, t, 0.3, 196, { pan: 0.3 });
+            else conga(R, t, 0.06 + rD() * 0.02, 160, { d: 0.07, pan: 0.3 });
+          }
+          if (maracas) for (let s = 0; s < 16; s += 2) { const t = T(s, rD); if (S.ok(t)) shaker(R, t, s % 4 === 0 ? 0.05 : 0.028, { f: 5600, d: 0.05, pan: -0.35 }); }
+        }
+        if (b >= intro) {
+          const t = T(12, rD); if (S.ok(t)) kick(R, t, 0.34, { f0: 100, f1: 52, len: 0.28, clickV: 0.03 });
+          // bell on the four beats in the mambo, a soft shell pattern (cascara) in the verses
+          if (mambo) [0, 4, 8, 12, 14].forEach(s => { const t2 = T(s, rD, 0.002); if (S.ok(t2)) rim(R, t2, s % 8 === 0 ? 0.17 : 0.1, { f: 820, d: 0.07, pan: 0.15 }); });
+          else (three ? [0, 4, 6, 10, 14] : [2, 4, 8, 10, 14]).forEach(s => { const t2 = T(s, rD, 0.002); if (S.ok(t2)) rim(R, t2, 0.07, { f: 3100, d: 0.02, pan: 0.4 }); });
+        }
+      }
+      // horn-like stabs in the mambo, pushed off the beat
+      if (on.chords && mambo && !S.inBreak(b)) {
+        const notes = chordNotes(S, ch, 64).slice(0, 3);
+        (three ? [0, 6] : [4, 10]).forEach(s => { const t = T(s, rC, 0.004); if (S.ok(t)) notes.forEach((m, k) => pluck(R, t + k * 0.004, m, 0.075, { d: 0.22, cut: 4200, q: 1, delay: 0.05, pan: (k - 1) * 0.25 })); });
+      }
+      // melody in 8-bar blocks (A A B A)
+      if (on.melody && b >= intro && (b - intro) % 8 === 0 && !F.melRest(b)) {
+        playMelody(S, F.isB(b) ? melB : melA, b, 'minor', melBase, chordAt, (bar, step, m, len) => {
+          const t = S.T(bar, step) + h(rM, 0.006); if (!S.ok(t)) return;
+          const d = len * S.stepD * 0.92;
+          if (leadVoice === 'vibe') vibe(R, t, m, Math.max(d, 0.4), 0.11);
+          else lead(R, t, m, d, 0.11, { kind: 'flute', pan: 0.2, delay: 0.1, verb: 0.25 });
+        });
+      }
+    }
+  }
+
   const LOUNGE_PROGS = [
     [[0, 'm9'], [5, 'dom9']],
     [[0, 'm9'], [3, 'maj9'], [5, 'm9'], [7, 'm7']],
@@ -1337,6 +1412,12 @@
       layers: [['drums', 'Percussion'], ['bass', 'Thumb bass'], ['chords', 'Guitar'], ['keys', 'Piano', false], ['melody', 'Melody'], ['extra', 'Soft strings']],
       rig: S => ({ verbTime: 1.8, verbWet: 0.22, delayTime: S.beat * 0.75, delayWet: 0.12, delayFb: 0.25, lp: 16000 })
     },
+    salsa: {
+      label: 'Salsa', blurb: 'Son clave, a piano montuno, tumbao bass and congas, with a flute or vibraphone melody.', tempo: false,
+      bpm: [164, 180, 196], key: 9, scale: 'minor', flavours: false, play: salsa, swing: 0,
+      layers: [['drums', 'Percussion'], ['bass', 'Tumbao bass'], ['chords', 'Horn stabs'], ['keys', 'Piano montuno'], ['melody', 'Melody']],
+      rig: S => ({ verbTime: 1.6, verbWet: 0.18, delayTime: S.beat * 0.5, delayWet: 0.1, delayFb: 0.2, lp: 16500 })
+    },
     lofi: {
       label: 'Lo-fi', blurb: 'Dusty beats, a wobbly electric piano and vinyl crackle.',
       bpm: [68, 78, 92], key: 5, scale: 'major', flavours: false, play: lofi, swing: 0.2,
@@ -1464,7 +1545,7 @@
   const api = {
     KEYS, FLAVOUR_LABELS, render, toWav,
     // Electronic styles first, then the acoustic ones.
-    styles: ['progressive', 'lounge', 'minimal', 'acid', 'lofi', 'pop', 'bossa', 'piano'].filter(id => STYLES[id]).map(id => ({ flavourBpm: STYLES[id].flavourBpm || null, flavourLabels: Object.assign({}, FLAVOUR_LABELS, STYLES[id].flavourLabels), group: id === 'bossa' || id === 'piano' ? 'Acoustic' : 'Electronic', id, label: STYLES[id].label, blurb: STYLES[id].blurb, bpm: STYLES[id].bpm.slice(), key: STYLES[id].key, scale: STYLES[id].scale, flavours: STYLES[id].flavours, tempo: STYLES[id].tempo !== false, breaks: !!STYLES[id].autoBreaks, layers: STYLES[id].layers.map(l => ({ id: l[0], label: l[1], on: l[2] !== false })) }))
+    styles: ['progressive', 'lounge', 'minimal', 'acid', 'lofi', 'pop', 'bossa', 'salsa', 'piano'].filter(id => STYLES[id]).map(id => ({ flavourBpm: STYLES[id].flavourBpm || null, flavourLabels: Object.assign({}, FLAVOUR_LABELS, STYLES[id].flavourLabels), group: id === 'bossa' || id === 'salsa' || id === 'piano' ? 'Acoustic' : 'Electronic', id, label: STYLES[id].label, blurb: STYLES[id].blurb, bpm: STYLES[id].bpm.slice(), key: STYLES[id].key, scale: STYLES[id].scale, flavours: STYLES[id].flavours, tempo: STYLES[id].tempo !== false, breaks: !!STYLES[id].autoBreaks, layers: STYLES[id].layers.map(l => ({ id: l[0], label: l[1], on: l[2] !== false })) }))
   };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.MusicEngine = api;
