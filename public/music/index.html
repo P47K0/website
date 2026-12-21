@@ -128,7 +128,7 @@ footer p{margin:0 0 8px;max-width:70ch}
     <div class="card">
       <h2>Tempo, key and length</h2>
       <div class="row" id="bpmRow"><label for="bpm">Tempo</label><input type="range" id="bpm"><output id="bpmOut"></output></div>
-      <div class="row"><label for="len">Length</label><input type="range" id="len" min="5" max="600" step="5"><output id="lenOut"></output></div>
+      <div class="row"><label for="len">Length</label><input type="range" id="len" min="0" max="139" step="1"><output id="lenOut"></output></div>
       <div class="row"><label for="key">Key</label><select id="key"></select><span></span></div>
     </div>
     <div class="card">
@@ -180,6 +180,9 @@ footer p{margin:0 0 8px;max-width:70ch}
   const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
   const FLAV = E.FLAVOUR_LABELS;
   const fmt = s => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
+  // The Length slider: 1 s steps from 0:05 to 0:30 (short videos), then 5 s steps up to 10:00. It holds a position, not seconds.
+  const lenSec = pos => pos <= 25 ? 5 + pos : 30 + (pos - 25) * 5;
+  const lenPos = sec => sec <= 30 ? Math.max(0, Math.round(sec) - 5) : 25 + Math.round((sec - 30) / 5);
 
   // settings, remembered per viewer
   let st = { style: E.styles[0].id, flavour: 4, bpm: {}, key: {}, length: 60, seed: 1, layers: {}, brk: { mode: 'auto', at: 20, bars: 4 } };
@@ -214,7 +217,7 @@ footer p{margin:0 0 8px;max-width:70ch}
     $('layers').innerHTML = s.layers.map(l => `<button type="button" data-layer="${l.id}" aria-pressed="${isOn(l)}">${l.label}</button>`).join('');
     $('bpmRow').hidden = !s.tempo;
     const b = $('bpm'); b.min = s.bpm[0]; b.max = s.bpm[2]; b.value = bpmOf(s); $('bpmOut').textContent = b.value + ' BPM';
-    $('len').value = st.length; $('lenOut').textContent = fmt(st.length);
+    $('len').value = lenPos(st.length); $('lenOut').textContent = fmt(st.length);
     $('key').innerHTML = NAMES.map((n, i) => `<option value="${i}">${keyName(i, s)}</option>`).join('');
     $('key').value = keyOf(s);
     $('seed').value = st.seed;
@@ -260,7 +263,7 @@ footer p{margin:0 0 8px;max-width:70ch}
     changed();
   });
   $('bpm').addEventListener('input', e => { st.bpm[st.style] = +e.target.value; $('bpmOut').textContent = e.target.value + ' BPM'; drawBreak(); changed(); });
-  $('len').addEventListener('input', e => { st.length = +e.target.value; $('lenOut').textContent = fmt(st.length); drawBreak(); changed(); });
+  $('len').addEventListener('input', e => { st.length = lenSec(+e.target.value); $('lenOut').textContent = fmt(st.length); drawBreak(); changed(); });
   $('key').addEventListener('change', e => { st.key[st.style] = +e.target.value; changed(); });
   $('seed').addEventListener('change', e => { st.seed = Math.max(1, Math.min(99999, Math.round(+e.target.value) || 1)); e.target.value = st.seed; changed(); });
   $('brkMode').addEventListener('click', e => { const b = e.target.closest('[data-brk]'); if (!b) return; st.brk.mode = b.dataset.brk; drawBreak(); changed(); });
@@ -458,7 +461,7 @@ footer p{margin:0 0 8px;max-width:70ch}
   /* ---------- add the track to a video (all in this browser, nothing is uploaded; code in video.js) ---------- */
   const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   if (IOS && st.length > 300) { st.length = 300; $('lenOut').textContent = fmt(300); }
-  if (IOS) $('len').max = 300;   // a longer track is too much memory for a phone tab
+  if (IOS) $('len').max = lenPos(300);   // a longer track is too much memory for a phone tab
   let vMod = null, vProbe = null, vBusy = false;
   const vMax = IOS ? '5 minutes and 300 MB' : '10 minutes and 1 GB';
   $('vWarn').textContent = 'For short videos only: up to ' + vMax + (IOS ? ' on this device' : '') + '. 1 GB is roughly 3 minutes of 4K, 10 minutes of 1080p or 25 minutes of 720p. Big files can run out of memory, especially on a phone.';
