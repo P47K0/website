@@ -1367,7 +1367,7 @@
   // Renders the track; if it starts with silence, renders it again that much longer and cuts the
   // silence off, so the track keeps its length (and a set break its time).
   async function render(opts, onProgress) {
-    const L = clamp(+opts.length || 60, 5, 300);
+    const L = clamp(+opts.length || 60, 5, 600);
     let buf = await renderOnce(opts, onProgress), lead = leadSilence(buf);
     if (lead < 0.5) return buf;
     // Entries scale with the length, so a longer render starts later too: extend until it covers the silence.
@@ -1389,7 +1389,7 @@
   function renderOnce(opts, onProgress) {
     const st = STYLES[opts.style];
     if (!st) return Promise.reject(new Error('Unknown style ' + opts.style));
-    const L = clamp(+opts.length || 60, 5, 400);
+    const L = clamp(+opts.length || 60, 5, 700);
     const flavour = st.flavours ? clamp(+opts.flavour || 4, 1, 4) : 0, Fl = flavour ? FLAVOURS[flavour] : {};
     const bpm = clamp(+opts.bpm || (st.flavourBpm && st.flavourBpm[flavour]) || st.bpm[1], 40, 200);
     const Ctx = root.OfflineAudioContext || root.webkitOfflineAudioContext;
