@@ -8,6 +8,10 @@ export const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.pl
 export const MAX_SECONDS = IOS ? 300 : 600;
 export const MAX_BYTES = (IOS ? 500 : 1024) * 1024 * 1024;
 const RATE = 48000;
+// Only what phones and cameras record, and what plays everywhere (QuickTime, iPhone Photos, WhatsApp, Instagram). VP9 and AV1
+// fit in an MP4 too, but many players refuse them, so the result would look fine here and fail on the phone.
+const VIDEO_CODECS = { avc: 'H.264', hevc: 'H.265 (HEVC)' };
+export const refusal = codec => 'This video uses ' + String(codec).toUpperCase() + ', which many players cannot play inside an MP4. Use a video recorded as H.264 or H.265 (the normal setting on phones and cameras), in an MP4 or MOV file.';
 
 // Reads what is needed to decide whether the file can be used.
 export async function probe(file) {
@@ -19,7 +23,7 @@ export async function probe(file) {
     const duration = await input.computeDuration();
     const codec = await v.getCodec();
     const fmt = new Mp4OutputFormat({ fastStart: 'in-memory' });
-    return { duration, hasAudio: !!a, codec, copyable: fmt.getSupportedVideoCodecs().includes(codec), width: v.displayWidth, height: v.displayHeight };
+    return { duration, hasAudio: !!a, codec, copyable: codec in VIDEO_CODECS && fmt.getSupportedVideoCodecs().includes(codec), format: VIDEO_CODECS[codec] || codec, width: v.displayWidth, height: v.displayHeight };
   } finally { input.dispose(); }
 }
 
@@ -68,7 +72,7 @@ export async function addMusic(file, music, { musicGain = 0.35, videoGain = 1, o
     const duration = await input.computeDuration();
     if (duration > MAX_SECONDS) throw new Error('This video is longer than ' + (IOS ? '5' : '10') + ' minutes. This tool is for short videos.');
     const vcodec = await vt.getCodec(), fmt = new Mp4OutputFormat({ fastStart: 'in-memory' });
-    if (!fmt.getSupportedVideoCodecs().includes(vcodec)) throw new Error('This video uses a format that cannot be copied into an MP4 (' + vcodec + '). Use an MP4 or MOV made with H.264 or H.265.');
+    if (!(vcodec in VIDEO_CODECS) || !fmt.getSupportedVideoCodecs().includes(vcodec)) throw new Error(refusal(vcodec));
     // AAC everywhere: natively where the browser can encode it (Chrome, Edge, newer Safari), else with the small encoder
     // module (loaded only then); Opus is the last resort.
     let acodec = null;

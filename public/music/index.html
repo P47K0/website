@@ -479,9 +479,9 @@ footer p{margin:0 0 8px;max-width:70ch}
       $('vInfo').textContent = 'Reading the video…';
       const p = await vMod.probe(f);
       if (p.duration > vMod.MAX_SECONDS) throw new Error('This video is ' + fmt(p.duration) + ', over the limit of ' + (IOS ? '5' : '10') + ' minutes. This tool is for short videos.');
-      if (!p.copyable) throw new Error('This video uses a format that cannot be put in an MP4 (' + p.codec + '). Use an MP4 or MOV made with H.264 or H.265.');
+      if (!p.copyable) throw new Error(vMod.refusal(p.codec));
       vProbe = Object.assign(p, { ok: true, file: f });
-      $('vInfo').textContent = fmt(p.duration) + ' · ' + p.width + '×' + p.height + ' · ' + mb(f.size) + (p.hasAudio ? '' : ' · no sound of its own');
+      $('vInfo').textContent = fmt(p.duration) + ' · ' + p.width + '×' + p.height + ' · ' + p.format + ' · ' + mb(f.size) + (p.hasAudio ? '' : ' · no sound of its own');
       $('vOrigRow').hidden = !p.hasAudio;
     } catch (e) { $('vInfo').textContent = e && e.message || String(e); vProbe = { ok: false }; }
     vSync();
