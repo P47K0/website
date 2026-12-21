@@ -110,6 +110,7 @@ footer p{margin:0 0 8px;max-width:70ch}
       <button class="primary" id="gen" type="button">Generate</button>
       <button id="play" type="button" disabled>Play</button>
       <div class="info" id="info">Nothing generated yet.</div>
+      <button id="toVideo" type="button">Video</button>
       <button id="mp3" type="button" disabled>Download MP3</button>
       <button id="wav" type="button" disabled>Download WAV</button>
       <button id="share" type="button" disabled hidden>Share</button>
@@ -436,6 +437,12 @@ footer p{margin:0 0 8px;max-width:70ch}
 
   // Share: the phone's own share sheet with the MP3 attached (only where sharing files works).
   const canShareFiles = (() => { try { return !!(navigator.canShare && navigator.canShare({ files: [new File([new Uint8Array(1)], 't.mp3', { type: 'audio/mpeg' })] })); } catch (e) { return false; } })();
+  // Video: jump to the "Add the track to a video" card. No smooth scrolling when the visitor asked for less motion.
+  $('toVideo').addEventListener('click', () => {
+    const card = $('videoCard');
+    card.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+    $('vFile').focus({ preventScroll: true });
+  });
   $('share').hidden = !canShareFiles;
   $('share').addEventListener('click', async () => {
     if (!buffer || busy) return;
