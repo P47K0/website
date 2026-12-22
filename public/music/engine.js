@@ -901,13 +901,33 @@
     [[0, 'min'], [5, 'min'], [7, 'dom7'], [5, 'min']],
     [[0, 'm7'], [5, 'm7'], [7, 'dom7'], [0, 'm7']],
     [[0, 'min'], [10, 'maj'], [8, 'maj7'], [7, 'dom7']],
-    [[5, 'm7'], [7, 'dom7'], [0, 'min'], [0, 'min']]
+    [[5, 'm7'], [7, 'dom7'], [0, 'min'], [0, 'min']],
+    [[0, 'm7'], [3, 'maj7'], [10, 'maj'], [7, 'dom7']],
+    [[0, 'min'], [8, 'maj'], [10, 'maj'], [7, 'dom7']],
+    [[0, 'min'], [0, 'min'], [5, 'm7'], [7, 'dom7']],
+    [[5, 'min'], [10, 'maj'], [3, 'maj'], [7, 'dom7']]
   ];
+  // Tumbao bass: per track one pair of bars (the 3 side and the 2 side of the clave): [step, note, length in steps].
+  // Notes: r = root, 5 = the fifth (an octave down when it would go too high), n = the next chord's root, o = root an octave up.
+  // Never on the downbeat; beat 4 or the "and of 4" already plays the next chord and rings into it.
+  const TUMBAOS = [
+    [[[6, '5', 5.4], [12, 'n', 6]], [[6, '5', 5.4], [12, 'n', 6]]],
+    [[[2, 'r', 3], [6, '5', 5], [12, 'n', 6]], [[6, '5', 5.4], [12, 'n', 6]]],
+    [[[6, 'r', 3.4], [10, '5', 1.8], [12, 'n', 6]], [[4, 'r', 3], [6, '5', 5], [12, 'n', 6]]],
+    [[[6, '5', 5], [10, 'r', 3.4], [14, 'n', 4]], [[4, '5', 3], [10, 'r', 3.4], [14, 'n', 4]]],
+    [[[4, 'r', 1.8], [6, '5', 5], [12, 'n', 6]], [[6, 'o', 3.4], [10, '5', 3.4], [14, 'n', 4]]],
+    [[[6, 'r', 3.4], [8, '5', 5], [14, 'n', 4]], [[6, '5', 5.4], [10, 'r', 1.8], [12, 'n', 6]]],
+    [[[2, '5', 2], [6, 'r', 3.4], [12, 'n', 6]], [[6, '5', 3.4], [12, 'o', 3], [14, 'n', 4]]]
+  ];
+  // Conga tumbao variants: open tones [steps], slap [step]
+  const CONGAS = [{ open: [12, 14], slap: 4 }, { open: [8, 12, 14], slap: 4 }, { open: [10, 12, 14], slap: 6 }];
+  // Horn stab steps per clave side
+  const HORNS = [[[0, 6], [4, 10]], [[0, 6, 12], [4, 10]], [[6, 12], [2, 8, 14]], [[0, 10], [4, 6]]];
   // Piano montuno: the steps of each bar of the clave cycle; the hands alternate between a chord tone in octaves and two inner notes.
-  const MONTUNOS = [[[0, 2, 6, 10, 14], [2, 6, 10, 14]], [[0, 3, 6, 10, 14], [2, 6, 8, 12, 14]], [[0, 2, 6, 8, 12], [2, 6, 10, 12, 14]]];
+  const MONTUNOS = [[[0, 2, 6, 10, 14], [2, 6, 10, 14]], [[0, 3, 6, 10, 14], [2, 6, 8, 12, 14]], [[0, 2, 6, 8, 12], [2, 6, 10, 12, 14]], [[0, 4, 6, 10, 14], [2, 6, 8, 12, 14]], [[0, 2, 6, 10, 12], [2, 4, 8, 10, 14]]];
   function salsa(R, S) {
     const on = S.on, rD = rnd(S.seed, 'drums'), rC = rnd(S.seed, 'chords'), rM = rnd(S.seed, 'melody'), rV = rnd(S.seed, 'arrange');
-    const prog = pick(rC, SALSA_PROGS), montuno = pick(rV, MONTUNOS), leadVoice = pick(rV, ['flute', 'flute', 'vibe']), maracas = pick(rV, [true, true, false]);
+    const prog = pick(rC, SALSA_PROGS), montuno = pick(rV, MONTUNOS), tumbao = pick(rV, TUMBAOS), congaPat = pick(rV, CONGAS), horns = pick(rV, HORNS), leadVoice = pick(rV, ['flute', 'flute', 'vibe']), maracas = pick(rV, [true, true, false]);
     const h = (r, a) => (r() - 0.5) * 2 * (a || 0.004);
     const intro = S.B >= 12 ? 4 : S.B >= 6 ? 2 : 0;
     const F = form(S, SALSA_PROGS, prog, 1, intro), chordAt = F.chordAt;
@@ -927,12 +947,13 @@
           else [notes[1], notes[2]].forEach((n, k) => piano(R, t + k * 0.003, n, S.stepD * 1.4, v * 0.85));
         });
       }
-      // tumbao bass: never on the downbeat; the "and of 2" and beat 4, where beat 4 already plays the next chord and rings into it
+      // tumbao bass: one of several rhythms per track, never on the downbeat
       if (on.bass && b >= intro && !S.inBreak(b)) {
         const root = rootNote(S, ch, 36), next = rootNote(S, chordAt(b + 1), 36);
-        const a = T(6, rC), c = T(12, rC);
-        if (S.ok(a)) bass(R, a, root + 7 > 47 ? root - 5 : root + 7, S.stepD * 5.4, 0.3, { type: 'upright' });
-        if (S.ok(c)) bass(R, c, next, S.stepD * 6, 0.36, { type: 'upright' });
+        const note = { r: root, 5: root + 7 > 47 ? root - 5 : root + 7, o: root + 12 > 52 ? root : root + 12, n: next };
+        tumbao[three ? 0 : 1].forEach(([s, k, len]) => {
+          const t = T(s, rC); if (S.ok(t)) bass(R, t, note[k], S.stepD * len, k === 'n' ? 0.36 : 0.3, { type: 'upright' });
+        });
       }
       if (on.drums && !S.inBreak(b)) {
         // son clave 3-2, from the first bar: it is what everything else is built on
@@ -941,8 +962,8 @@
           // conga tumbao: slap on beat 2, open tones on 4 and 4-and, quiet touches between
           for (let s = 0; s < 16; s += 2) {
             const t = T(s, rD); if (!S.ok(t)) continue;
-            if (s === 4) rim(R, t, 0.12, { f: 1100, d: 0.025, pan: 0.3 });
-            else if (s >= 12) conga(R, t, 0.3, 196, { pan: 0.3 });
+            if (s === congaPat.slap) rim(R, t, 0.12, { f: 1100, d: 0.025, pan: 0.3 });
+            else if (congaPat.open.includes(s)) conga(R, t, 0.3, 196, { pan: 0.3 });
             else conga(R, t, 0.06 + rD() * 0.02, 160, { d: 0.07, pan: 0.3 });
           }
           if (maracas) for (let s = 0; s < 16; s += 2) { const t = T(s, rD); if (S.ok(t)) shaker(R, t, s % 4 === 0 ? 0.05 : 0.028, { f: 5600, d: 0.05, pan: -0.35 }); }
@@ -957,7 +978,7 @@
       // horn-like stabs in the mambo, pushed off the beat
       if (on.chords && mambo && !S.inBreak(b)) {
         const notes = chordNotes(S, ch, 64).slice(0, 3);
-        (three ? [0, 6] : [4, 10]).forEach(s => { const t = T(s, rC, 0.004); if (S.ok(t)) notes.forEach((m, k) => pluck(R, t + k * 0.004, m, 0.075, { d: 0.22, cut: 4200, q: 1, delay: 0.05, pan: (k - 1) * 0.25 })); });
+        horns[three ? 0 : 1].forEach(s => { const t = T(s, rC, 0.004); if (S.ok(t)) notes.forEach((m, k) => pluck(R, t + k * 0.004, m, 0.075, { d: 0.22, cut: 4200, q: 1, delay: 0.05, pan: (k - 1) * 0.25 })); });
       }
       // melody in 8-bar blocks (A A B A)
       if (on.melody && b >= intro && (b - intro) % 8 === 0 && !F.melRest(b)) {
