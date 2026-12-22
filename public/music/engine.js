@@ -919,6 +919,8 @@
     [[[6, 'r', 3.4], [8, '5', 5], [14, 'n', 4]], [[6, '5', 5.4], [10, 'r', 1.8], [12, 'n', 6]]],
     [[[2, '5', 2], [6, 'r', 3.4], [12, 'n', 6]], [[6, '5', 3.4], [12, 'o', 3], [14, 'n', 4]]]
   ];
+  // A note never runs into the next one of its bar (the last note rings on into the next bar by design).
+  TUMBAOS.forEach(pair => pair.forEach(bar => bar.forEach((n, i) => { if (bar[i + 1]) n[2] = Math.min(n[2], bar[i + 1][0] - n[0] - 0.2); })));
   // Conga tumbao variants: open tones [steps], slap [step]
   const CONGAS = [{ open: [12, 14], slap: 4 }, { open: [8, 12, 14], slap: 4 }, { open: [10, 12, 14], slap: 6 }];
   // Horn stab steps per clave side
@@ -959,7 +961,7 @@
         // son clave 3-2, from the first bar: it is what everything else is built on
         (three ? [0, 6, 12] : [4, 8]).forEach(s => { const t = T(s, rD, 0.002); if (S.ok(t)) rim(R, t, 0.2, { f: 2500, pan: -0.2 }); });
         if (b >= Math.min(2, intro)) {
-          // conga tumbao: slap on beat 2, open tones on 4 and 4-and, quiet touches between
+          // conga tumbao: per track a slap (beat 2 or the 'and of 2') and open tones near beat 4, quiet touches between
           for (let s = 0; s < 16; s += 2) {
             const t = T(s, rD); if (!S.ok(t)) continue;
             if (s === congaPat.slap) rim(R, t, 0.12, { f: 1100, d: 0.025, pan: 0.3 });
