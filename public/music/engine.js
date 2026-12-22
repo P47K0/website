@@ -927,7 +927,7 @@
   const MONTUNOS = [[[0, 2, 6, 10, 14], [2, 6, 10, 14]], [[0, 3, 6, 10, 14], [2, 6, 8, 12, 14]], [[0, 2, 6, 8, 12], [2, 6, 10, 12, 14]], [[0, 4, 6, 10, 14], [2, 6, 8, 12, 14]], [[0, 2, 6, 10, 12], [2, 4, 8, 10, 14]]];
   function salsa(R, S) {
     const on = S.on, rD = rnd(S.seed, 'drums'), rC = rnd(S.seed, 'chords'), rM = rnd(S.seed, 'melody'), rV = rnd(S.seed, 'arrange');
-    const prog = pick(rC, SALSA_PROGS), montuno = pick(rV, MONTUNOS), tumbao = pick(rV, TUMBAOS), conga = pick(rV, CONGAS), horns = pick(rV, HORNS), leadVoice = pick(rV, ['flute', 'flute', 'vibe']), maracas = pick(rV, [true, true, false]);
+    const prog = pick(rC, SALSA_PROGS), montuno = pick(rV, MONTUNOS), tumbao = pick(rV, TUMBAOS), congaPat = pick(rV, CONGAS), horns = pick(rV, HORNS), leadVoice = pick(rV, ['flute', 'flute', 'vibe']), maracas = pick(rV, [true, true, false]);
     const h = (r, a) => (r() - 0.5) * 2 * (a || 0.004);
     const intro = S.B >= 12 ? 4 : S.B >= 6 ? 2 : 0;
     const F = form(S, SALSA_PROGS, prog, 1, intro), chordAt = F.chordAt;
@@ -962,8 +962,8 @@
           // conga tumbao: slap on beat 2, open tones on 4 and 4-and, quiet touches between
           for (let s = 0; s < 16; s += 2) {
             const t = T(s, rD); if (!S.ok(t)) continue;
-            if (s === conga.slap) rim(R, t, 0.12, { f: 1100, d: 0.025, pan: 0.3 });
-            else if (conga.open.includes(s)) conga(R, t, 0.3, 196, { pan: 0.3 });
+            if (s === congaPat.slap) rim(R, t, 0.12, { f: 1100, d: 0.025, pan: 0.3 });
+            else if (congaPat.open.includes(s)) conga(R, t, 0.3, 196, { pan: 0.3 });
             else conga(R, t, 0.06 + rD() * 0.02, 160, { d: 0.07, pan: 0.3 });
           }
           if (maracas) for (let s = 0; s < 16; s += 2) { const t = T(s, rD); if (S.ok(t)) shaker(R, t, s % 4 === 0 ? 0.05 : 0.028, { f: 5600, d: 0.05, pan: -0.35 }); }
