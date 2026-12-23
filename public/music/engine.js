@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 Patrick Koorevaar (koorevaar.com). All rights reserved. */
 /* koorevaar.com/music: composes and synthesizes a track in the browser.
    No samples: every sound comes from oscillators, noise and a plucked-string model,
    rendered with an OfflineAudioContext. The same settings always give the same track. */
