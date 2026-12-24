@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 Patrick Koorevaar (koorevaar.com). All rights reserved. */
+/* Copyright (c) 2026 Patrick Koorevaar (koorevaar.com). MIT License, see LICENSE in https://github.com/P47K0/website */
 /* koorevaar.com/music: puts a generated track under a video, entirely in the browser.
    The video file is never uploaded. The video stream is copied as it is (no re-encoding, so no quality loss and it is
    fast); only the sound is mixed and encoded again. Uses mediabunny (MPL-2.0, self-hosted next to this file). */
