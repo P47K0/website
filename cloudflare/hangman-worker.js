@@ -95,7 +95,10 @@ async function logStart(request, env)
 {
     const ip = request.headers.get("CF-Connecting-IP") || "0.0.0.0";
     const ua = request.headers.get("User-Agent") || "";
-    const hash = await dailyVisitorHash(ip, ua, env.VISITOR_HASH_SALT);
+    // Works as a Secrets Store binding (like MY_SECRET) and as a plain Worker secret.
+    const binding = env.VISITOR_HASH_SALT;
+    const salt = typeof binding?.get === "function" ? await binding.get() : binding;
+    const hash = await dailyVisitorHash(ip, ua, salt);
 
     await env.DB.prepare(`
       INSERT INTO demo_executions (demo_name, feature_name, executed_at, client_hash)
