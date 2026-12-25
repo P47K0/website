@@ -28,7 +28,7 @@ if (url.pathname === "/")
 
 if (shouldProxy(url.pathname))
 {
-    return proxyToAca(request, env);
+    return proxyToAca(request, env, ctx);
 }
 
 //ctx.waitUntil(maybeWarm(env));
@@ -37,7 +37,7 @@ return new Response("Not found", { status: 404 });
   },
 };
 
-async function proxyToAca(request, env)
+async function proxyToAca(request, env, ctx)
 {
     const incomingUrl = new URL(request.url);
     const path = incomingUrl.pathname.toLowerCase();
@@ -45,16 +45,8 @@ async function proxyToAca(request, env)
 
     if (path.endsWith("/start"))
     {
-        env.DB.prepare(`
-          INSERT INTO demo_executions(demo_name, feature_name, executed_at, client_hash)
-
-              VALUES(?, ?, ?, ?)
-        `).bind(
-              'hangman',
-              'start',
-              new Date().toISOString(),
-              request.headers.get("CF-Connecting-IP")
-            ).run().catch(err => console.error("Logging failed:", err));
+        // Runs in the background: a logging problem never delays or breaks the game.
+        ctx.waitUntil(logStart(request, env).catch(err => console.error("Logging failed:", err)));
     }
 
     const headers = new Headers(request.headers);
@@ -88,6 +80,31 @@ async function proxyToAca(request, env)
         console.error("ACA unreachable:", err);
         return demoUnavailableResponse();
     }
+}
+
+async function logStart(request, env)
+{
+    const ip = request.headers.get("CF-Connecting-IP") || "0.0.0.0";
+    const ua = request.headers.get("User-Agent") || "";
+    const hash = await dailyVisitorHash(ip, ua, env.VISITOR_HASH_SALT);
+
+    await env.DB.prepare(`
+      INSERT INTO demo_executions (demo_name, feature_name, executed_at, client_hash)
+      VALUES (?, ?, ?, ?)
+    `).bind("hangman", "start", new Date().toISOString(), hash).run();
+}
+
+// Same hash as public/worker/index.js: SHA-256 of IP + User-Agent + UTC day + salt.
+// It changes every day and the raw IP is never stored.
+async function dailyVisitorHash(ip, ua, salt)
+{
+    // Without the salt the hash could be traced back to an IP, so log nothing instead.
+    if (!salt) throw new Error("VISITOR_HASH_SALT is not set");
+
+    const day = new Date().toISOString().slice(0, 10);
+    const data = new TextEncoder().encode(`${ip}|${ua}|${day}|${salt}`);
+    const digest = await crypto.subtle.digest("SHA-256", data);
+    return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("");
 }
 
 function demoUnavailableResponse()
