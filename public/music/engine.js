@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 Patrick Koorevaar (koorevaar.com). All rights reserved. */
+/* Copyright (c) 2026 Patrick Koorevaar (koorevaar.com). MIT License, see LICENSE in https://github.com/P47K0/website */
 /* koorevaar.com/music: composes and synthesizes a track in the browser.
    No samples: every sound comes from oscillators, noise and a plucked-string model,
    rendered with an OfflineAudioContext. The same settings always give the same track. */
