@@ -43,10 +43,12 @@ async function proxyToAca(request, env, ctx)
     const path = incomingUrl.pathname.toLowerCase();
     const upstreamUrl = `${ACA_ORIGIN}${path}${incomingUrl.search}`;
 
-    if (path.endsWith("/start"))
+    // Only a POST can start a game. Reject GET/HEAD/OPTIONS probes (link scanners,
+    // crawlers) here so they never reach the container and wake the ACA for nothing.
+    const isStart = path.endsWith("/start");
+    if (isStart && request.method !== "POST")
     {
-        // Runs in the background: a logging problem never delays or breaks the game.
-        ctx.waitUntil(logStart(request, env).catch(err => console.error("Logging failed:", err)));
+        return new Response("Method not allowed", { status: 405, headers: { allow: "POST" } });
     }
 
     const headers = new Headers(request.headers);
@@ -71,6 +73,13 @@ async function proxyToAca(request, env, ctx)
         if (response.status >= 500)
         {
             return demoUnavailableResponse();
+        }
+
+        // Log a start only when the game really started (2xx), not on 4xx/5xx attempts.
+        // Runs in the background: a logging problem never delays or breaks the game.
+        if (isStart && response.ok)
+        {
+            ctx.waitUntil(logStart(request, env).catch(err => console.error("Logging failed:", err)));
         }
 
         return response;
