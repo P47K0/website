@@ -60,35 +60,40 @@ async function proxyToAca(request, env, ctx)
 
   headers.set("X-Api-Key", APIkey);
 
+    let response;
     try
     {
-        const response = await fetch(upstreamUrl.toString(), {
+        response = await fetch(upstreamUrl.toString(), {
             method: request.method,
             headers,
             body: request.body,
             redirect: "manual",
         });
 
-        // 5xx from the ingress means the container did not start (e.g. Azure credits ran out).
-        if (response.status >= 500)
-        {
-            return demoUnavailableResponse();
-        }
-
-        // Log a start only when the game really started (2xx), not on 4xx/5xx attempts.
-        // Runs in the background: a logging problem never delays or breaks the game.
-        if (isStart && response.ok)
-        {
-            ctx.waitUntil(logStart(request, env).catch(err => console.error("Logging failed:", err)));
-        }
-
-        return response;
     }
     catch (err)
     {
         console.error("ACA unreachable:", err);
         return demoUnavailableResponse();
     }
+
+    // 5xx from the ingress means the container did not start (e.g. Azure credits ran out).
+    if (response.status >= 500)
+    {
+        console.error("ACA returned", response.status);
+        return demoUnavailableResponse();
+    }
+
+    // Log a start only when the game really started (2xx), not on 4xx/5xx attempts.
+    // Runs in the background and outside the try above: a logging problem never delays
+    // the game and is never mistaken for an unreachable backend.
+    if (isStart && response.ok)
+    {
+        const logging = logStart(request, env).catch(err => console.error("Logging failed:", err));
+        ctx?.waitUntil(logging);
+    }
+
+    return response;
 }
 
 async function logStart(request, env)
