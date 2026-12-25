@@ -177,12 +177,12 @@ const demoHTML = `<!DOCTYPE html>
 
     <div class="bg-white rounded-2xl shadow p-8 space-y-6">
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <button id="startBtn" class="bg-blue-600 hover:bg-blue-700 text-white py-4 rounded-xl font-semibold transition">Start game</button>
+        <button id="startBtn" class="bg-blue-600 hover:bg-blue-700 text-white py-4 rounded-xl font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed">Start game</button>
         <div class="flex items-center justify-center gap-2">
           <input id="includeHumanToggle" type="checkbox" class="w-5 h-5 rounded border-gray-300 text-teal-600 focus:ring-teal-500" />
           <label for="includeHumanToggle" class="text-sm text-gray-700 select-none">I want to guess</label>
         </div>
-        <button id="stopBtn" class="bg-rose-600 hover:bg-rose-700 text-white py-4 rounded-xl font-semibold transition">Stop game</button>
+        <button id="stopBtn" class="bg-rose-600 hover:bg-rose-700 text-white py-4 rounded-xl font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed">Stop game</button>
       </div>
 
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -417,13 +417,25 @@ function setHumanTurn(value, boardText)
     }
 }
 
+let isUnavailable = false;
+
 function showUnavailable()
 {
+    isUnavailable = true;
     document.getElementById('unavailableBanner').classList.remove('hidden');
     setStatus('Unavailable', 'text-amber-600');
-    startBtn.disabled = true;
-    startBtn.classList.add('opacity-50', 'cursor-not-allowed');
+    updateButtons();
     log('Demo currently not available.', 'error');
+}
+
+// A game event proves the backend is up, so take the warning away again.
+function clearUnavailable()
+{
+    if (!isUnavailable) return;
+    isUnavailable = false;
+    document.getElementById('unavailableBanner').classList.add('hidden');
+    setStatus('Connected', 'text-green-600');
+    updateButtons();
 }
 
 function updateButtons()
@@ -431,7 +443,7 @@ function updateButtons()
     const connected = !!connection;
     const hasGame = !!currentGameId;
 
-    startBtn.disabled = isRunning;
+    startBtn.disabled = isRunning || isUnavailable;
     stopBtn.disabled = !connected || !hasGame || !isRunning;
     includeHumanToggle.disabled = isRunning;
 }
@@ -485,6 +497,7 @@ async function connect()
 
     connection.on('GameStarted', data => {
         incrementEvents();
+        clearUnavailable();
         log('[GameStarted] ' + JSON.stringify(data), 'success');
         if (data?.gameId) setGameId(data.gameId);
         setHumanTurn(false);
@@ -660,6 +673,11 @@ async function startGame()
         if (error?.status === 429)
         {
             log('Please try again in a few seconds.', 'error');
+        }
+        else if (error?.status === 503 && isRunning)
+        {
+            // GameStarted already came in, so the game does run.
+            log('The start response failed, but the game is running.', 'error');
         }
         else if (error?.status === 503)
         {
