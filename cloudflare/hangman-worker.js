@@ -156,7 +156,7 @@ const demoHTML = `<!DOCTYPE html>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
 </head>
 <body class="bg-gray-100 py-12 text-gray-900">
-  <div class="max-w-3xl mx-auto px-6">
+  <div class="max-w-3xl mx-auto px-3 sm:px-6">
     <div class="flex justify-end mb-6">
       <a href="https://www.koorevaar.com" rel="noopener noreferrer"
          class="flex items-center gap-2 px-5 py-2.5 bg-white hover:bg-gray-50 border border-gray-300 rounded-2xl text-gray-700 hover:text-teal-700 transition font-medium shadow-sm">
@@ -175,7 +175,7 @@ const demoHTML = `<!DOCTYPE html>
       <p class="text-sm text-amber-700 mt-1">The hosting behind this demo is paused for now. Please check back later.</p>
     </div>
 
-    <div class="bg-white rounded-2xl shadow p-8 space-y-6">
+    <div class="bg-white rounded-2xl shadow p-4 sm:p-8 space-y-6">
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <button id="startBtn" class="bg-blue-600 hover:bg-blue-700 text-white py-4 rounded-xl font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed">Start game</button>
         <div class="flex items-center justify-center gap-2">
@@ -185,20 +185,20 @@ const demoHTML = `<!DOCTYPE html>
         <button id="stopBtn" class="bg-rose-600 hover:bg-rose-700 text-white py-4 rounded-xl font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed">Stop game</button>
       </div>
 
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div class="p-4 rounded-2xl bg-gray-50 border border-gray-200">
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+        <div class="p-3 sm:p-4 rounded-2xl bg-gray-50 border border-gray-200">
           <p class="text-sm text-gray-500">Status</p>
-          <p id="status" class="text-xl font-semibold mt-1 text-gray-900">Disconnected</p>
+          <p id="status" class="text-base min-[360px]:text-lg sm:text-xl font-semibold mt-1 text-gray-900">Disconnected</p>
         </div>
-        <div class="p-4 rounded-2xl bg-gray-50 border border-gray-200">
+        <div class="p-3 sm:p-4 rounded-2xl bg-gray-50 border border-gray-200">
           <p class="text-sm text-gray-500">Events</p>
           <p id="eventCount" class="text-xl font-semibold mt-1 text-gray-900">0</p>
         </div>
-        <div class="p-4 rounded-2xl bg-gray-50 border border-gray-200">
+        <div class="p-3 sm:p-4 rounded-2xl bg-gray-50 border border-gray-200">
           <p class="text-sm text-gray-500">Game ID</p>
           <p id="gameId" class="text-sm font-semibold mt-1 text-gray-900 break-all">-</p>
         </div>
-        <div class="p-4 rounded-2xl bg-gray-50 border border-gray-200">
+        <div class="p-3 sm:p-4 rounded-2xl bg-gray-50 border border-gray-200">
           <p class="text-sm text-gray-500">Time left</p>
           <p id="timeLeft" class="text-xl font-semibold mt-1 text-gray-900">-</p>
         </div>
@@ -228,7 +228,7 @@ const demoHTML = `<!DOCTYPE html>
           <h2 class="text-xl font-semibold">Event stream</h2>
           <button id="clearBtn" class="px-4 py-2 bg-gray-100 hover:bg-gray-200 border border-gray-300 rounded-xl text-sm font-medium text-gray-700 transition">Clear</button>
         </div>
-        <div id="log" class="min-h-[460px] max-h-[460px] overflow-auto rounded-2xl bg-gray-900 text-gray-100 p-4 font-mono text-sm whitespace-pre-wrap"></div>
+        <div id="log" class="min-h-[460px] max-h-[460px] overflow-auto rounded-2xl bg-gray-900 text-gray-100 p-4 font-mono text-sm whitespace-pre-wrap break-words"></div>
       </div>
     </div>
 
@@ -368,7 +368,7 @@ function log(message, type = 'info')
 function setStatus(text, cssClass)
 {
     statusEl.textContent = text;
-    statusEl.className = 'text-xl font-semibold mt-1 ' + cssClass;
+    statusEl.className = 'text-base min-[360px]:text-lg sm:text-xl font-semibold mt-1 ' + cssClass;
 }
 
 function incrementEvents()
